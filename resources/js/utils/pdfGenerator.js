@@ -400,74 +400,173 @@ export const generateJurnalRecapPDF = (jurnalData, startDate, endDate, teacherNa
   doc.save(`Jurnal_Mengajar_${startDate}_${endDate}.pdf`);
 };
 
-export const generateNilaiRecapPDF = (nilaiData, schoolName, startDate, endDate, teacherName, selectedClass, selectedSubject, userProfile, isDetailedView, detailedColumns) => {
+export const generateNilaiRecapPDF = (nilaiData, schoolName, startDate, endDate, teacherName, selectedClass, selectedSubject, userProfile, isDetailedView, detailedColumns, nilaiLegend = []) => {
   const doc = new jsPDF('landscape');
+
+  const pageWidth = doc.internal.pageSize.width;
+  const pageHeight = doc.internal.pageSize.height;
+  const marginX = 14;
+  const marginTop = 20;
+  const marginBottom = 14;
+  const tableStartY = 60;
+  const continuationHeaderY = 14;
+  const continuationTableStartY = 22;
+  const usableWidth = pageWidth - marginX * 2;
 
   // Header
   doc.setFontSize(16);
-  doc.text(`REKAPITULASI NILAI ${schoolName ? `(${schoolName})` : ''}`, doc.internal.pageSize.width / 2, 20, { align: "center" });
+  doc.text(`REKAPITULASI NILAI ${schoolName ? `(${schoolName})` : ''}`, pageWidth / 2, marginTop, { align: "center" });
 
   // Sub-header
   doc.setFontSize(12);
-  doc.text(`Periode tanggal: ${fmtDate(startDate)} sampai tanggal: ${fmtDate(endDate)}`, doc.internal.pageSize.width / 2, 30, { align: "center" });
-  doc.text(`Kelas: ${selectedClass}`, 14, 40);
-  doc.text(`Mata Pelajaran: ${selectedSubject}`, 14, 50);
+  doc.text(`Periode tanggal: ${fmtDate(startDate)} sampai tanggal: ${fmtDate(endDate)}`, pageWidth / 2, marginTop + 10, { align: "center" });
+  doc.text(`Kelas: ${selectedClass}`, marginX, marginTop + 20);
+  doc.text(`Mata Pelajaran: ${selectedSubject}`, marginX, marginTop + 30);
 
-  let tableColumn = [];
-  let tableRows = [];
+  const getColumnWidth = (accessor) => {
+    switch (accessor) {
+      case 'absen': return 12;
+      case 'nis': return 24;
+      case 'name': return 36;
+      case 'NH_avg': return 16;
+      case 'Formatif_avg': return 14;
+      case 'Sumatif_avg': return 14;
+      case 'Praktik_avg': return 16;
+      case 'NA': return 18;
+      case 'Sikap_avg': return 14;
+      case 'Sikap_predikat': return 18;
+      default: return String(accessor).startsWith('item_') ? 14 : 16;
+    }
+  };
 
-  if (isDetailedView) {
-    tableColumn = detailedColumns.map(col => col.header.label);
-    nilaiData.forEach(item => {
-      const rowData = detailedColumns.map(col => item[col.accessor] || '-');
-      tableRows.push(rowData);
+  const drawTable = (columns, startY) => {
+    const baseWidths = columns.map(col => getColumnWidth(col.accessor));
+    // Tabel memenuhi area konten agar margin kiri dan kanan seimbang.
+    // No. Absen tetap sempit; kelebihan ruang dibagikan ke kolom lainnya.
+    const fixedWidth = baseWidths.reduce((sum, w, index) => columns[index].accessor === 'absen' ? sum + w : sum, 0);
+    const scalableWidth = baseWidths.reduce((sum, w, index) => columns[index].accessor === 'absen' ? sum : sum + w, 0);
+    const scale = scalableWidth > 0 ? (usableWidth - fixedWidth) / scalableWidth : 1;
+    const widths = baseWidths.map((w, index) => columns[index].accessor === 'absen' ? w : w * scale);
+    const lastFlexibleIndex = widths.map((_, index) => index).filter(index => columns[index].accessor !== 'absen').pop();
+    if (lastFlexibleIndex != null) {
+      widths[lastFlexibleIndex] = Math.max(1, widths[lastFlexibleIndex] + usableWidth - widths.reduce((sum, w) => sum + w, 0));
+    }
+    const tableWidth = widths.reduce((sum, w) => sum + w, 0);
+    doc.autoTable({
+      head: [columns.map(col => col.header.label)],
+      body: nilaiData.map(item => columns.map(col => item[col.accessor] ?? '-')),
+      startY,
+      tableWidth,
+      theme: 'grid',
+      styles: {
+        fontSize: 7,
+        cellPadding: 1.5,
+      },
+      headStyles: {
+        fillColor: [200, 200, 200],
+        textColor: [0, 0, 0],
+        fontStyle: 'bold',
+      },
+      columnStyles: columns.reduce((acc, col, index) => {
+        acc[index] = { cellWidth: widths[index] };
+        return acc;
+      }, {}),
+      margin: { left: marginX, right: marginX },
     });
+  };
+
+  if (!isDetailedView) {
+    const legacyColumns = [
+      { header: { label: 'No. Absen' }, accessor: 'absen' },
+      { header: { label: 'NIS' }, accessor: 'nis' },
+      { header: { label: 'Nama Siswa' }, accessor: 'name' },
+      { header: { label: 'Rata NH' }, accessor: 'NH_avg' },
+      { header: { label: 'Formatif' }, accessor: 'Formatif_avg' },
+      { header: { label: 'Sumatif' }, accessor: 'Sumatif_avg' },
+      { header: { label: 'Praktik (60%)' }, accessor: 'Praktik_avg' },
+      { header: { label: 'Nilai Akhir (NA)' }, accessor: 'NA' },
+    ];
+    drawTable(legacyColumns, tableStartY);
   } else {
-    tableColumn = ["No. Absen", "NIS", "Nama Siswa", "Rata NH", "Formatif", "Sumatif", "Praktik (60%)", "Nilai Akhir (NA)"];
-    nilaiData.forEach(item => {
-      const rowData = [
-        item.absen,
-        item.nis,
-        item.name,
-        item.NH_avg,
-        item.Formatif_avg,
-        item.Sumatif_avg,
-        item.Praktik_avg,
-        item.NA,
-      ];
-      tableRows.push(rowData);
+    const isIdentity = (accessor) => ['absen', 'nis', 'name'].includes(accessor);
+    const isItem = (accessor) => String(accessor).startsWith('item_');
+    const identityCols = detailedColumns.filter(col => isIdentity(col.accessor));
+    const itemCols = detailedColumns.filter(col => isItem(col.accessor));
+    const summaryCols = detailedColumns.filter(col => !isIdentity(col.accessor) && !isItem(col.accessor));
+
+    const repeatWidth = identityCols.reduce((sum, col) => sum + getColumnWidth(col.accessor), 0);
+    const summaryWidth = summaryCols.reduce((sum, col) => sum + getColumnWidth(col.accessor), 0);
+    const itemWidth = itemCols.length > 0 ? getColumnWidth(itemCols[0].accessor) : 14;
+    const maxItemsWithSummary = Math.max(0, Math.floor((usableWidth - repeatWidth - summaryWidth) / itemWidth));
+    const maxItemsOnly = Math.max(0, Math.floor((usableWidth - repeatWidth) / itemWidth));
+
+    // Sisakan muat butir untuk halaman terakhir yang memuat ringkasan nilai.
+    const chunks = [];
+    let remaining = [...itemCols];
+    while (remaining.length > maxItemsWithSummary && maxItemsOnly > 0) {
+      const take = Math.min(maxItemsOnly, remaining.length);
+      chunks.push(remaining.slice(0, take));
+      remaining = remaining.slice(take);
+    }
+    chunks.push(remaining);
+
+    chunks.forEach((chunk, index) => {
+      if (index > 0) {
+        doc.addPage();
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`REKAPITULASI NILAI (lanjutan) - Kelas: ${selectedClass} - Mapel: ${selectedSubject}`, marginX, continuationHeaderY);
+        doc.setFont('helvetica', 'normal');
+      }
+      drawTable([...identityCols, ...chunk, ...summaryCols], index > 0 ? continuationTableStartY : tableStartY);
     });
   }
 
-  // Add table
-  doc.autoTable({
-    head: [tableColumn],
-    body: tableRows,
-    startY: 60,
-    theme: 'grid',
-    styles: {
-      fontSize: 8,
-      cellPadding: 2,
-    },
-    headStyles: {
-      fillColor: [200, 200, 200],
-      textColor: [0, 0, 0],
-      fontStyle: 'bold',
-    },
+  // Legend for per-item grade codes (pindah halaman bila tidak cukup ruang)
+  const legendLines = (nilaiLegend || []).map(line => {
+    doc.setFontSize(8);
+    return doc.splitTextToSize(line, usableWidth);
   });
+  const legendHeight = legendLines.length > 0
+    ? 9 + legendLines.reduce((sum, lines) => sum + lines.length * 4, 0) + 2
+    : 0;
+  doc.setFontSize(9);
+  const calculationNote = "Keterangan: Nilai Akhir (NA) dihitung dari Bobot Akademik dan Bobot Sikap sesuai Kesepakatan Kelas, ditambah 10% Keaktifan. Khusus Akademik dari Bobot Pengetahuan dan Bobot Praktik.";
+  const noteLines = doc.splitTextToSize(calculationNote, usableWidth);
+  const noteHeight = noteLines.length * 4;
+
+  let noteY = doc.autoTable.previous.finalY + 10;
+  const signatureHeight = 66;
+  if (noteY + legendHeight + noteHeight + signatureHeight > pageHeight - marginBottom) {
+    doc.addPage();
+    noteY = marginTop;
+  }
+
+  if (legendLines.length > 0) {
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Keterangan Kode Nilai:', marginX, noteY);
+    doc.setFont('helvetica', 'normal');
+    noteY += 5;
+    legendLines.forEach(lines => {
+      doc.text(lines, marginX, noteY);
+      noteY += lines.length * 4;
+    });
+    noteY += 2;
+  }
 
   // Add Calculation Note
-  const noteY = doc.autoTable.previous.finalY + 10;
   doc.setFontSize(9);
   doc.setFont('helvetica', 'italic');
-  doc.text("Keterangan: Nilai Akhir (NA) dihitung dari Bobot Akademik dan Bobot Sikap sesuai Kesepakatan Kelas, ditambah 10% Keaktifan. Khusus Akademik dari Bobot Pengetahuan dan Bobot Praktik.", 14, noteY);
+  doc.text(noteLines, marginX, noteY);
   doc.setFont('helvetica', 'normal');
 
   // Footer - Two Column Signature
   const finalY = noteY + 10;
   doc.setFontSize(10);
-  const leftColX = 14;
-  const rightColX = doc.internal.pageSize.width - 60;
+  const leftColX = marginX;
+  const rightColX = pageWidth - marginX;
+  const rightAligned = { align: 'right' };
 
   // Left Column (Principal)
   if (userProfile?.principalName) {
@@ -483,13 +582,21 @@ export const generateNilaiRecapPDF = (nilaiData, schoolName, startDate, endDate,
   const dateStr = fmtDate(new Date());
   const city = getCity(userProfile);
 
-  doc.text(`${city}, ${dateStr}`, rightColX, finalY + 20);
-  doc.text(`Guru Mata Pelajaran`, rightColX, finalY + 30);
+  doc.text(`${city}, ${dateStr}`, rightColX, finalY + 20, rightAligned);
+  doc.text(`Guru Mata Pelajaran`, rightColX, finalY + 30, rightAligned);
   doc.setFont('helvetica', 'bold');
-  doc.text(teacherName, rightColX, finalY + 50);
+  doc.text(teacherName, rightColX, finalY + 50, rightAligned);
   doc.setFont('helvetica', 'normal');
   const nip = userProfile?.nip || '....................';
-  doc.text(`NIP. ${nip}`, rightColX, finalY + 56);
+  doc.text(`NIP. ${nip}`, rightColX, finalY + 56, rightAligned);
+
+  // Nomor halaman dicap di semua halaman setelah konten final selesai.
+  const totalPages = doc.internal.getNumberOfPages();
+  for (let page = 1; page <= totalPages; page++) {
+    doc.setPage(page);
+    doc.setFontSize(8);
+    doc.text(`Halaman ${page} dari ${totalPages}`, pageWidth - marginX, pageHeight - marginBottom + 6, rightAligned);
+  }
 
   // Save the PDF
   doc.save(`Rekap_Nilai_${selectedClass}_${selectedSubject}_${startDate}_${endDate}.pdf`);

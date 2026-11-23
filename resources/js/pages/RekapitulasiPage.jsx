@@ -22,6 +22,26 @@ import { exportAttendanceMatrixExcel, exportAttendanceMatrixPDF } from '../utils
 import { getAllGrades, getAllAttendance, getAllInfractions } from '../utils/analysis';
 import { useSettings } from '../utils/SettingsContext';
 
+const GRADE_TYPE_LABELS = {
+  formatif: 'Formatif',
+  sumatif: 'Sumatif',
+  harian: 'Harian',
+  uts: 'UTS',
+  uas: 'UAS',
+  praktik: 'Praktik',
+  tugas: 'Tugas',
+  sikap: 'Sikap',
+  'ulangan harian': 'Ulangan Harian'
+};
+
+const getGradeTypeLabel = (type) => {
+  const key = String(type || '').toLowerCase();
+  return GRADE_TYPE_LABELS[key] || String(type || '-');
+};
+
+// Satu kolom mewakili satu materi, bukan satu record nilai siswa.
+const getGradeTopicKey = (topic) => String(topic || '').trim().toLowerCase();
+
 const RekapitulasiPage = () => {
   const { activeSemester, academicYear } = useSettings();
   const [activeTab, setActiveTab] = useState('kehadiran');
@@ -68,6 +88,7 @@ const RekapitulasiPage = () => {
   const [selectedNilaiClass, setSelectedNilaiClass] = useState('');
   const [selectedNilaiSubject, setSelectedNilaiSubject] = useState('');
   const [nilaiData, setNilaiData] = useState([]);
+  const [nilaiItems, setNilaiItems] = useState([]);
 
   // Pelanggaran State
   const [violationStartDate, setViolationStartDate] = useState('');
@@ -604,21 +625,69 @@ const RekapitulasiPage = () => {
       );
       const summaries = (await Promise.all(summaryPromises)).filter(Boolean);
 
+      // Kumpulkan seluruh butir nilai pada mapel terpilih, dikelompokkan per materi.
+      const itemsByTopic = new Map();
+      summaries.forEach(({ summary }) => {
+        const subjectEntry = summary.by_subject?.find(s => String(s.subject_id) === String(selectedNilaiSubject));
+        subjectEntry?.by_type?.forEach(typeGroup => {
+          typeGroup.records?.forEach(record => {
+            const topicKey = getGradeTopicKey(record.topic) || `__tanpa_keterangan_${String(typeGroup.type || '').toLowerCase()}`;
+            const existing = itemsByTopic.get(topicKey);
+            if (!existing) {
+              itemsByTopic.set(topicKey, {
+                topicKey,
+                topic: String(record.topic || '').trim() || 'Tanpa keterangan',
+                type: typeGroup.type || '-',
+                date: record.date || null
+              });
+            } else if (record.date && (!existing.date || record.date < existing.date)) {
+              existing.date = record.date;
+            }
+          });
+        });
+      });
+
+      const sortedItems = Array.from(itemsByTopic.values())
+        .sort((a, b) => {
+          if (a.date && b.date && a.date !== b.date) return a.date.localeCompare(b.date);
+          if (a.date && !b.date) return -1;
+          if (!a.date && b.date) return 1;
+          return a.topic.localeCompare(b.topic);
+        })
+        .map((item, index) => {
+          const code = String(index + 1).padStart(2, '0');
+          return { ...item, code, accessor: `item_${code}` };
+        });
+
+      const accessorByTopic = new Map(sortedItems.map(item => [item.topicKey, item.accessor]));
+
       const finalNilaiData = summaries.map(({ student, summary }) => {
         const subjectEntry = summary.by_subject?.find(s => String(s.subject_id) === String(selectedNilaiSubject));
-        const nilaiAkademik = subjectEntry?.nilai_akademik ?? 0;
         const nilaiAkhir = subjectEntry?.nilai_akhir ?? 0;
         const nilaiSikap = subjectEntry?.nilai_sikap ?? (100 - (summary.infraction_summary?.total_points || 0));
         const praktikAvg = subjectEntry?.avg_practice ?? 0;
         const knowledgeAvg = subjectEntry?.avg_knowledge ?? 0;
+        const formatifGroup = subjectEntry?.by_type?.find(g => String(g.type).toLowerCase() === 'formatif');
+        const sumatifGroup = subjectEntry?.by_type?.find(g => String(g.type).toLowerCase() === 'sumatif');
+
+        const itemScores = {};
+        sortedItems.forEach(item => { itemScores[item.accessor] = '-'; });
+        subjectEntry?.by_type?.forEach(typeGroup => {
+          typeGroup.records?.forEach(record => {
+            const topicKey = getGradeTopicKey(record.topic) || `__tanpa_keterangan_${String(typeGroup.type || '').toLowerCase()}`;
+            const accessor = accessorByTopic.get(topicKey);
+            if (accessor && accessor in itemScores) itemScores[accessor] = Number(record.score ?? 0).toFixed(2);
+          });
+        });
 
         return {
           absen: student.absen,
           nis: student.nisn || student.nis,
           name: student.name,
+          ...itemScores,
           NH_avg: knowledgeAvg.toFixed(2),
-          Formatif_avg: '-',
-          Sumatif_avg: '-',
+          Formatif_avg: formatifGroup ? Number(formatifGroup.average ?? 0).toFixed(2) : '-',
+          Sumatif_avg: sumatifGroup ? Number(sumatifGroup.average ?? 0).toFixed(2) : '-',
           Praktik_avg: praktikAvg.toFixed(2),
           Sikap_avg: nilaiSikap.toFixed(2),
           Sikap_predikat: getAttitudePredicate(Math.round(nilaiSikap)),
@@ -630,6 +699,7 @@ const RekapitulasiPage = () => {
         };
       }).sort((a, b) => a.absen - b.absen);
 
+      setNilaiItems(sortedItems);
       setNilaiData(finalNilaiData);
     } catch (error) {
       console.error("Error fetching grades:", error);
@@ -646,7 +716,8 @@ const RekapitulasiPage = () => {
     }
     const classObj = classes.find(c => String(c.id) === String(selectedNilaiClass));
     const subjectObj = subjects.find(s => s.id === selectedNilaiSubject);
-    generateNilaiRecapPDF(nilaiData, schoolName, nilaiStartDate, nilaiEndDate, teacherName, classObj?.rombel || selectedNilaiClass, subjectObj?.name || selectedNilaiSubject, userProfile);
+    const nilaiLegend = nilaiItems.map(item => `${item.code}. ${item.topic} (${getGradeTypeLabel(item.type)})`);
+    generateNilaiRecapPDF(nilaiData, schoolName, nilaiStartDate, nilaiEndDate, teacherName, classObj?.rombel || selectedNilaiClass, subjectObj?.name || selectedNilaiSubject, userProfile, true, nilaiColumns, nilaiLegend);
   };
 
   const handleNilaiExcelExport = () => {
@@ -656,7 +727,15 @@ const RekapitulasiPage = () => {
     }
     const classObj = classes.find(c => String(c.id) === String(selectedNilaiClass));
     const subjectObj = subjects.find(s => s.id === selectedNilaiSubject);
-    const worksheet = XLSX.utils.json_to_sheet(nilaiData);
+    const headerRow = nilaiColumns.map(col => col.header.label);
+    const dataRows = nilaiData.map(row => nilaiColumns.map(col => row[col.accessor] ?? '-'));
+    const worksheet = XLSX.utils.aoa_to_sheet([headerRow, ...dataRows]);
+    if (nilaiItems.length > 0) {
+      XLSX.utils.sheet_add_aoa(worksheet, [
+        ['KETERANGAN KODE NILAI'],
+        ...nilaiItems.map(item => [`${item.code}. ${item.topic} (${getGradeTypeLabel(item.type)})`])
+      ], { origin: `A${dataRows.length + 3}` });
+    }
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Nilai');
     const excelBuffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
@@ -840,6 +919,7 @@ const RekapitulasiPage = () => {
     { header: { label: 'No. Absen' }, accessor: 'absen' },
     { header: { label: 'NISN' }, accessor: 'nis' },
     { header: { label: 'Nama Siswa' }, accessor: 'name' },
+    ...nilaiItems.map(item => ({ header: { label: item.code }, accessor: item.accessor })),
     { header: { label: 'Rata-rata NH' }, accessor: 'NH_avg' },
     { header: { label: 'Formatif' }, accessor: 'Formatif_avg' },
     { header: { label: 'Sumatif' }, accessor: 'Sumatif_avg' },
@@ -858,8 +938,9 @@ const RekapitulasiPage = () => {
           ? `Sikap (${nilaiData[0].sikapWeight}%)`
           : 'Sikap'
       },
-      accessor: 'Sikap_predikat'
+      accessor: 'Sikap_avg'
     },
+    { header: { label: 'Predikat Sikap' }, accessor: 'Sikap_predikat' },
   ];
 
   const pelanggaranColumns = [
@@ -1347,6 +1428,19 @@ const RekapitulasiPage = () => {
                         ))}
                       </StyledTable>
                     </div>
+                    {nilaiItems.length > 0 && (
+                      <div className="p-6 border-t border-gray-100 dark:border-gray-800">
+                        <h4 className="text-sm font-bold text-gray-900 dark:text-white mb-3">Keterangan Kode Nilai</h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2">
+                          {nilaiItems.map(item => (
+                            <div key={item.topicKey} className="flex gap-2 text-xs text-gray-600 dark:text-gray-300">
+                              <span className="font-mono font-bold text-primary">{item.code}.</span>
+                              <span>{item.topic} ({getGradeTypeLabel(item.type)})</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </>
               ) : (
