@@ -423,31 +423,38 @@ export const generateNilaiRecapPDF = (nilaiData, schoolName, startDate, endDate,
   doc.text(`Kelas: ${selectedClass}`, marginX, marginTop + 20);
   doc.text(`Mata Pelajaran: ${selectedSubject}`, marginX, marginTop + 30);
 
+  // Ukurinama mengikuti nama terpanjang supaya tidak terpotong menjadi dua baris.
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7);
+  const longestNameWidth = nilaiData.reduce((max, item) => Math.max(max, doc.getTextWidth(String(item.name ?? ''))), 0);
+  const nameColumnWidth = Math.min(64, Math.max(38, Math.ceil(longestNameWidth + 6)));
+
   const getColumnWidth = (accessor) => {
     switch (accessor) {
       case 'absen': return 12;
-      case 'nis': return 24;
-      case 'name': return 36;
-      case 'NH_avg': return 16;
-      case 'Formatif_avg': return 14;
-      case 'Sumatif_avg': return 14;
-      case 'Praktik_avg': return 16;
-      case 'NA': return 18;
-      case 'Sikap_avg': return 14;
-      case 'Sikap_predikat': return 18;
-      default: return String(accessor).startsWith('item_') ? 14 : 16;
+      case 'nis': return 18;
+      case 'name': return nameColumnWidth;
+      case 'NH_avg': return 14;
+      case 'Formatif_avg': return 12;
+      case 'Sumatif_avg': return 12;
+      case 'Praktik_avg': return 14;
+      case 'NA': return 16;
+      case 'Sikap_avg': return 12;
+      case 'Sikap_predikat': return 16;
+      default: return String(accessor).startsWith('item_') ? 11 : 14;
     }
   };
 
   const drawTable = (columns, startY) => {
     const baseWidths = columns.map(col => getColumnWidth(col.accessor));
     // Tabel memenuhi area konten agar margin kiri dan kanan seimbang.
-    // No. Absen tetap sempit; kelebihan ruang dibagikan ke kolom lainnya.
-    const fixedWidth = baseWidths.reduce((sum, w, index) => columns[index].accessor === 'absen' ? sum + w : sum, 0);
-    const scalableWidth = baseWidths.reduce((sum, w, index) => columns[index].accessor === 'absen' ? sum : sum + w, 0);
+    // No. Absen & Nama tetap; Nama tidak boleh mengecil agar tidak turun baris.
+    const isFixed = (accessor) => accessor === 'absen' || accessor === 'name';
+    const fixedWidth = baseWidths.reduce((sum, w, index) => isFixed(columns[index].accessor) ? sum + w : sum, 0);
+    const scalableWidth = baseWidths.reduce((sum, w, index) => isFixed(columns[index].accessor) ? sum : sum + w, 0);
     const scale = scalableWidth > 0 ? (usableWidth - fixedWidth) / scalableWidth : 1;
-    const widths = baseWidths.map((w, index) => columns[index].accessor === 'absen' ? w : w * scale);
-    const lastFlexibleIndex = widths.map((_, index) => index).filter(index => columns[index].accessor !== 'absen').pop();
+    const widths = baseWidths.map((w, index) => isFixed(columns[index].accessor) ? w : w * scale);
+    const lastFlexibleIndex = widths.map((_, index) => index).filter(index => !isFixed(columns[index].accessor)).pop();
     if (lastFlexibleIndex != null) {
       widths[lastFlexibleIndex] = Math.max(1, widths[lastFlexibleIndex] + usableWidth - widths.reduce((sum, w) => sum + w, 0));
     }
@@ -468,7 +475,10 @@ export const generateNilaiRecapPDF = (nilaiData, schoolName, startDate, endDate,
         fontStyle: 'bold',
       },
       columnStyles: columns.reduce((acc, col, index) => {
-        acc[index] = { cellWidth: widths[index] };
+        acc[index] = {
+          cellWidth: widths[index],
+          ...(col.accessor === 'name' ? { overflow: 'ellipsize' } : {})
+        };
         return acc;
       }, {}),
       margin: { left: marginX, right: marginX },

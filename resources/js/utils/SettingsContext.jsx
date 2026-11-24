@@ -26,6 +26,7 @@ export const SettingsProvider = ({ children }) => {
     const audioContextRef = useRef(null);
     const audioQueueRef = useRef([]);
     const isAnnouncingRef = useRef(false);
+    const announceTimerRef = useRef(null);
     const announcedIdsRef = useRef(new Set());
     const lastDateRef = useRef(new Date().toISOString().split('T')[0]);
     const fetchIntervalRef = useRef(null);
@@ -80,6 +81,14 @@ export const SettingsProvider = ({ children }) => {
     };
 
     const testAudio = () => {
+        // Tombol uji harus selalu bisa dipakai walau antrean sebelumnya nyangkut.
+        if (announceTimerRef.current) {
+            clearTimeout(announceTimerRef.current);
+            announceTimerRef.current = null;
+        }
+        isAnnouncingRef.current = false;
+        window.speechSynthesis?.cancel();
+
         if (!settings.isAudioUnlocked) {
             unlockAudio().then(success => {
                 if (success) {
@@ -167,7 +176,7 @@ export const SettingsProvider = ({ children }) => {
             .map(s => ({ jamKe: s.jam_ke, mulai: s.mulai }));
     };
 
-    const playChime = () => new Promise(res => {
+    const playChime = async () => {
         try {
             if (!audioContextRef.current) {
                 const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -176,22 +185,49 @@ export const SettingsProvider = ({ children }) => {
                 }
             }
             const ctx = audioContextRef.current;
-            if (!ctx) { res(); return; }
-            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+            if (!ctx) return;
+            // Tunggu context aktif sebelum menjadwalkan osilator,
+            // kalau tidak suara bisa hilang saat state masih suspended.
+            if (ctx.state === 'suspended') await ctx.resume();
+            // Motif 4 nada dipertahankan, tapi serangan dan harmoniknya diperhalus.
             const n = [659.25, 523.25, 587.33, 392.00];
-            const d = 0.4, g = 0.22;
+            const d = 0.45, g = 0.2;
+            const partials = [{ mult: 1, level: 1 }, { mult: 2, level: 0.18 }, { mult: 3, level: 0.06 }];
+            const master = ctx.createGain(), comp = ctx.createDynamicsCompressor();
+            master.gain.value = 0.3;
+            comp.threshold.value = -18;
+            comp.knee.value = 12;
+            comp.ratio.value = 4;
+            comp.attack.value = 0.003;
+            comp.release.value = 0.15;
+            master.connect(comp);
+            comp.connect(ctx.destination);
             n.forEach((f, i) => {
-                const o = ctx.createOscillator(), gain = ctx.createGain();
-                o.type = 'sine'; o.frequency.setValueAtTime(f, ctx.currentTime);
                 const s = ctx.currentTime + (i * g);
-                gain.gain.setValueAtTime(0, s); gain.gain.linearRampToValueAtTime(0.4, s + 0.02);
-                gain.gain.exponentialRampToValueAtTime(0.01, s + d);
-                o.connect(gain); gain.connect(ctx.destination);
-                o.start(s); o.stop(s + d);
+                partials.forEach(p => {
+                    const o = ctx.createOscillator(), gain = ctx.createGain();
+                    o.type = 'sine'; o.frequency.setValueAtTime(f * p.mult, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.001, s);
+                    gain.gain.linearRampToValueAtTime(p.level, s + 0.025);
+                    gain.gain.exponentialRampToValueAtTime(0.001, s + d);
+                    o.connect(gain); gain.connect(master);
+                    o.start(s); o.stop(s + d);
+                });
             });
-            setTimeout(res, ((n.length * g) + d + 0.2) * 1000);
-        } catch (e) { res(); }
-    });
+            await new Promise(res => setTimeout(res, (((n.length - 1) * g) + d + 0.05) * 1000));
+        } catch (e) { /* biarkan antrean tetap berjalan */ }
+    };
+
+    // Pelepas kunci antrean yang idempoten: dipakai onend/onerror maupun watchdog.
+    const releaseAnnouncement = () => {
+        if (announceTimerRef.current) {
+            clearTimeout(announceTimerRef.current);
+            announceTimerRef.current = null;
+        }
+        if (!isAnnouncingRef.current) return;
+        isAnnouncingRef.current = false;
+        setTimeout(processQueue, 300);
+    };
 
     const processQueue = async () => {
         if (isAnnouncingRef.current || audioQueueRef.current.length === 0 || !settings.smartAudioEnabled) return;
@@ -202,8 +238,7 @@ export const SettingsProvider = ({ children }) => {
 
             // Bel sesi murni: tidak ada pengumuman yang dibacakan.
             if (next.chimeOnly) {
-                isAnnouncingRef.current = false;
-                setTimeout(processQueue, 300);
+                releaseAnnouncement();
                 return;
             }
 
@@ -211,17 +246,23 @@ export const SettingsProvider = ({ children }) => {
             window.speechSynthesis.cancel();
             
             if (typeof window.SpeechSynthesisUtterance !== 'function') {
-                isAnnouncingRef.current = false;
+                releaseAnnouncement();
                 return;
             }
             
             const u = new window.SpeechSynthesisUtterance(next.text);
             u.lang = next.lang || 'id-ID'; // Use specified language or default to id-ID
             u.rate = 1.1; // Slightly faster for responsiveness
-            u.onend = () => { isAnnouncingRef.current = false; setTimeout(processQueue, 300); };
-            u.onerror = () => { isAnnouncingRef.current = false; setTimeout(processQueue, 300); };
+            u.onend = releaseAnnouncement;
+            u.onerror = releaseAnnouncement;
             window.speechSynthesis.speak(u);
-        } catch (e) { isAnnouncingRef.current = false; }
+
+            // Watchdog: Chrome kadang tidak memanggil onend/onerror setelah
+            // speechSynthesis.cancel(), sehingga kunci antrean nyangkut dan
+            // seluruh bel/pengumuman berikutnya tidak pernah diproses.
+            const maxSpeakMs = Math.max(8000, String(next.text || '').length * 100);
+            announceTimerRef.current = setTimeout(releaseAnnouncement, maxSpeakMs);
+        } catch (e) { releaseAnnouncement(); }
     };
 
     // Fetch profile and monitoring data
@@ -539,7 +580,14 @@ export const SettingsProvider = ({ children }) => {
                     if (!announcedIdsRef.current.has(id)) {
                         announcedIdsRef.current.add(id);
                         if (!timesWithAnnouncement.has(startFull)) {
-                            audioQueueRef.current.push({ chimeOnly: true, lang: settings.audioLanguage });
+                            // Tidak ada panggilan guru/Non-KBM pada jam ini. Bel tetap
+                            // disertai pengumuman singkat agar tidak terdengar tanpa informasi.
+                            const period = normalizeForSpeech(slot.jamKe);
+                            const texts = {
+                                'id-ID': `Mohon perhatian, jam pelajaran ke ${period} telah dimulai.`,
+                                'en-US': `Attention please, period ${period} has begun.`
+                            };
+                            audioQueueRef.current.push({ text: texts[settings.audioLanguage] || texts['id-ID'], lang: settings.audioLanguage });
                             processQueue();
                         }
                     }
@@ -553,6 +601,11 @@ export const SettingsProvider = ({ children }) => {
                 workerRef.current.terminate();
                 workerRef.current = null;
             }
+            if (announceTimerRef.current) {
+                clearTimeout(announceTimerRef.current);
+                announceTimerRef.current = null;
+            }
+            isAnnouncingRef.current = false;
         };
     }, [settings.smartAudioEnabled, settings.userProfile]);
 

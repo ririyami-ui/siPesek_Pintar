@@ -39,8 +39,24 @@ const getGradeTypeLabel = (type) => {
   return GRADE_TYPE_LABELS[key] || String(type || '-');
 };
 
-// Satu kolom mewakili satu materi, bukan satu record nilai siswa.
+// Satu kolom mewakili satu penilaian (jenis + materi + tanggal), bukan satu record nilai siswa.
 const getGradeTopicKey = (topic) => String(topic || '').trim().toLowerCase();
+
+const getGradeItemKey = (record, type) => {
+  const topicKey = getGradeTopicKey(record.topic) || '__tanpa_keterangan';
+  const typeKey = String(type || '').trim().toLowerCase() || '-';
+  const dateKey = record.date ? String(record.date).slice(0, 10) : '';
+  return `${typeKey}|${topicKey}|${dateKey}`;
+};
+
+const formatGradeValue = (value) => String(Math.round(Number(value ?? 0)));
+
+const formatGradeOrDash = (value) => (value === null || value === undefined || value === '' ? '-' : formatGradeValue(value));
+
+const getNilaiItemLegend = (item) => {
+  const date = item.date ? ` - ${moment(item.date).format('DD/MM/YYYY')}` : '';
+  return `${item.code}. ${item.topic} (${getGradeTypeLabel(item.type)})${date}`;
+};
 
 const RekapitulasiPage = () => {
   const { activeSemester, academicYear } = useSettings();
@@ -625,33 +641,30 @@ const RekapitulasiPage = () => {
       );
       const summaries = (await Promise.all(summaryPromises)).filter(Boolean);
 
-      // Kumpulkan seluruh butir nilai pada mapel terpilih, dikelompokkan per materi.
-      const itemsByTopic = new Map();
+      // Kumpulkan seluruh butir nilai pada mapel terpilih, dikelompokkan per penilaian.
+      const itemsByKey = new Map();
       summaries.forEach(({ summary }) => {
         const subjectEntry = summary.by_subject?.find(s => String(s.subject_id) === String(selectedNilaiSubject));
         subjectEntry?.by_type?.forEach(typeGroup => {
           typeGroup.records?.forEach(record => {
-            const topicKey = getGradeTopicKey(record.topic) || `__tanpa_keterangan_${String(typeGroup.type || '').toLowerCase()}`;
-            const existing = itemsByTopic.get(topicKey);
-            if (!existing) {
-              itemsByTopic.set(topicKey, {
-                topicKey,
-                topic: String(record.topic || '').trim() || 'Tanpa keterangan',
-                type: typeGroup.type || '-',
-                date: record.date || null
-              });
-            } else if (record.date && (!existing.date || record.date < existing.date)) {
-              existing.date = record.date;
-            }
+            const itemKey = getGradeItemKey(record, typeGroup.type);
+            if (itemsByKey.has(itemKey)) return;
+            itemsByKey.set(itemKey, {
+              itemKey,
+              topic: String(record.topic || '').trim() || 'Tanpa keterangan',
+              type: typeGroup.type || '-',
+              date: record.date || null
+            });
           });
         });
       });
 
-      const sortedItems = Array.from(itemsByTopic.values())
+      const sortedItems = Array.from(itemsByKey.values())
         .sort((a, b) => {
           if (a.date && b.date && a.date !== b.date) return a.date.localeCompare(b.date);
           if (a.date && !b.date) return -1;
           if (!a.date && b.date) return 1;
+          if (a.type !== b.type) return String(a.type).localeCompare(String(b.type));
           return a.topic.localeCompare(b.topic);
         })
         .map((item, index) => {
@@ -659,7 +672,7 @@ const RekapitulasiPage = () => {
           return { ...item, code, accessor: `item_${code}` };
         });
 
-      const accessorByTopic = new Map(sortedItems.map(item => [item.topicKey, item.accessor]));
+      const accessorByItem = new Map(sortedItems.map(item => [item.itemKey, item.accessor]));
 
       const finalNilaiData = summaries.map(({ student, summary }) => {
         const subjectEntry = summary.by_subject?.find(s => String(s.subject_id) === String(selectedNilaiSubject));
@@ -674,9 +687,9 @@ const RekapitulasiPage = () => {
         sortedItems.forEach(item => { itemScores[item.accessor] = '-'; });
         subjectEntry?.by_type?.forEach(typeGroup => {
           typeGroup.records?.forEach(record => {
-            const topicKey = getGradeTopicKey(record.topic) || `__tanpa_keterangan_${String(typeGroup.type || '').toLowerCase()}`;
-            const accessor = accessorByTopic.get(topicKey);
-            if (accessor && accessor in itemScores) itemScores[accessor] = Number(record.score ?? 0).toFixed(2);
+            const itemKey = getGradeItemKey(record, typeGroup.type);
+            const accessor = accessorByItem.get(itemKey);
+            if (accessor && accessor in itemScores) itemScores[accessor] = formatGradeValue(record.score);
           });
         });
 
@@ -685,13 +698,13 @@ const RekapitulasiPage = () => {
           nis: student.nisn || student.nis,
           name: student.name,
           ...itemScores,
-          NH_avg: knowledgeAvg.toFixed(2),
-          Formatif_avg: formatifGroup ? Number(formatifGroup.average ?? 0).toFixed(2) : '-',
-          Sumatif_avg: sumatifGroup ? Number(sumatifGroup.average ?? 0).toFixed(2) : '-',
-          Praktik_avg: praktikAvg.toFixed(2),
-          Sikap_avg: nilaiSikap.toFixed(2),
+          NH_avg: formatGradeValue(knowledgeAvg),
+          Formatif_avg: formatGradeOrDash(formatifGroup?.average),
+          Sumatif_avg: formatGradeOrDash(sumatifGroup?.average),
+          Praktik_avg: formatGradeValue(praktikAvg),
+          Sikap_avg: formatGradeValue(nilaiSikap),
           Sikap_predikat: getAttitudePredicate(Math.round(nilaiSikap)),
-          NA: nilaiAkhir.toFixed(2),
+          NA: formatGradeValue(nilaiAkhir),
           knowledgeW: (agreementRes.data.knowledge_weight ?? 40).toString(),
           practiceW: (agreementRes.data.practice_weight ?? 60).toString(),
           akademikWeight: (agreementRes.data.academic_weight ?? 50).toString(),
@@ -716,7 +729,7 @@ const RekapitulasiPage = () => {
     }
     const classObj = classes.find(c => String(c.id) === String(selectedNilaiClass));
     const subjectObj = subjects.find(s => s.id === selectedNilaiSubject);
-    const nilaiLegend = nilaiItems.map(item => `${item.code}. ${item.topic} (${getGradeTypeLabel(item.type)})`);
+    const nilaiLegend = nilaiItems.map(getNilaiItemLegend);
     generateNilaiRecapPDF(nilaiData, schoolName, nilaiStartDate, nilaiEndDate, teacherName, classObj?.rombel || selectedNilaiClass, subjectObj?.name || selectedNilaiSubject, userProfile, true, nilaiColumns, nilaiLegend);
   };
 
@@ -733,7 +746,7 @@ const RekapitulasiPage = () => {
     if (nilaiItems.length > 0) {
       XLSX.utils.sheet_add_aoa(worksheet, [
         ['KETERANGAN KODE NILAI'],
-        ...nilaiItems.map(item => [`${item.code}. ${item.topic} (${getGradeTypeLabel(item.type)})`])
+        ...nilaiItems.map(item => [getNilaiItemLegend(item)])
       ], { origin: `A${dataRows.length + 3}` });
     }
     const workbook = XLSX.utils.book_new();
@@ -1433,9 +1446,9 @@ const RekapitulasiPage = () => {
                         <h4 className="text-sm font-bold text-gray-900 dark:text-white mb-3">Keterangan Kode Nilai</h4>
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2">
                           {nilaiItems.map(item => (
-                            <div key={item.topicKey} className="flex gap-2 text-xs text-gray-600 dark:text-gray-300">
+                            <div key={item.itemKey} className="flex gap-2 text-xs text-gray-600 dark:text-gray-300">
                               <span className="font-mono font-bold text-primary">{item.code}.</span>
-                              <span>{item.topic} ({getGradeTypeLabel(item.type)})</span>
+                              <span>{item.topic} ({getGradeTypeLabel(item.type)}){item.date ? ` - ${moment(item.date).format('DD/MM/YYYY')}` : ''}</span>
                             </div>
                           ))}
                         </div>
