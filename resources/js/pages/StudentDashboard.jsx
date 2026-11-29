@@ -7,7 +7,7 @@ import {
 import api from '../lib/axios';
 import toast from 'react-hot-toast';
 import moment from 'moment';
-import AnnouncementWidget from '../components/AnnouncementWidget';
+import AnnouncementPopup from '../components/AnnouncementPopup';
 
 import { Chart as ChartJS, ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement, Filler } from 'chart.js';
 import { Doughnut, Line } from 'react-chartjs-2';
@@ -174,8 +174,8 @@ export default function StudentDashboard() {
         </div>
       </div>
 
-      {/* Pengumuman Sekolah */}
-      <AnnouncementWidget />
+      {/* Pengumuman Sekolah: popup (siswa & wali memakai satu akun) */}
+      <AnnouncementPopup />
 
       {/* Holiday Banner */}
       {data?.holiday && (

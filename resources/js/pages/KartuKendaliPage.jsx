@@ -17,6 +17,9 @@ const KartuKendaliPage = () => {
   const [students, setStudents] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [submissions, setSubmissions] = useState({});
+  const [scores, setScores] = useState({});
+  const [studentAkademik, setStudentAkademik] = useState({});
+  const [agreementWeights, setAgreementWeights] = useState({ knowledge: 40, practice: 60 });
   const [loadingData, setLoadingData] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState('matrix');
@@ -44,15 +47,12 @@ const KartuKendaliPage = () => {
       setStudents([]);
       setTasks([]);
       setSubmissions({});
+      setScores({});
+      setStudentAkademik({});
       return;
     }
     setLoadingData(true);
     try {
-      const studentRes = await api.get('/students', { params: { class_id: selectedClass, all: true } });
-      const studentList = (studentRes.data.data || studentRes.data || [])
-        .sort((a, b) => (parseInt(a.absen) || 0) - (parseInt(b.absen) || 0));
-      setStudents(studentList);
-
       const params = {
         class_id: selectedClass,
         semester: activeSemester,
@@ -60,7 +60,23 @@ const KartuKendaliPage = () => {
       };
       if (selectedSubject) params.subject_id = selectedSubject;
 
-      const gradesRes = await api.get('/grades', { params });
+      const [studentRes, gradesRes, agreementRes] = await Promise.all([
+        api.get('/students', { params: { class_id: selectedClass, all: true } }),
+        api.get('/grades', { params }),
+        api.get(`/class-agreements/${selectedClass}`).catch(() => ({ data: {} })),
+      ]);
+
+      const agreement = agreementRes.data || {};
+      const weights = {
+        knowledge: Number(agreement.knowledge_weight ?? 40),
+        practice: Number(agreement.practice_weight ?? 60),
+      };
+      setAgreementWeights(weights);
+
+      const studentList = (studentRes.data.data || studentRes.data || [])
+        .sort((a, b) => (parseInt(a.absen) || 0) - (parseInt(b.absen) || 0));
+      setStudents(studentList);
+
       const allGrades = gradesRes.data.data || [];
 
       // Derive tasks from unique topics
@@ -82,12 +98,53 @@ const KartuKendaliPage = () => {
       setTasks(finalTaskList);
 
       const subMap = {};
+      const scoreMap = {};
       finalTaskList.forEach(task => {
-        subMap[task.id] = allGrades
-          .filter(g => String(g.topic || '').trim() === task.id && (parseFloat(g.score) || 0) > 0)
+        const taskGrades = allGrades.filter(g => String(g.topic || '').trim() === task.id);
+        subMap[task.id] = taskGrades
+          .filter(g => (parseFloat(g.score) || 0) > 0)
           .map(g => String(g.student_id));
+        scoreMap[task.id] = {};
+        taskGrades.forEach(g => {
+          scoreMap[task.id][String(g.student_id)] = g.score;
+        });
       });
       setSubmissions(subMap);
+      setScores(scoreMap);
+
+      // Sama seperti GradeCalculationService.php: praktik dipisah, sikap
+      // dikecualikan, semua tipe lain dihitung sebagai pengetahuan.
+      const groupedScores = {};
+      allGrades.forEach(g => {
+        const sid = String(g.student_id);
+        const score = parseFloat(g.score);
+        if (isNaN(score)) return;
+        if (!groupedScores[sid]) groupedScores[sid] = { knowledge: [], practice: [] };
+        const type = String(g.type ?? '').toLowerCase();
+        if (type === 'praktik') {
+          groupedScores[sid].practice.push(score);
+        } else if (type !== 'sikap') {
+          groupedScores[sid].knowledge.push(score);
+        }
+      });
+
+      // Nilai akademik = (rata pengetahuan * bobot pengetahuan +
+      // rata praktik * bobot praktik) / total bobot komponen yang ada,
+      // identik dengan GradeCalculationService.php.
+      const akademikMap = {};
+      const round2 = (value) => Math.round(value * 100) / 100;
+      const rawAverage = list => list.length > 0 ? list.reduce((a, b) => a + b, 0) / list.length : 0;
+      const wk = weights.knowledge / 100;
+      const wp = weights.practice / 100;
+      Object.entries(groupedScores).forEach(([sid, groups]) => {
+        const actualWk = groups.knowledge.length > 0 ? wk : 0;
+        const actualWp = groups.practice.length > 0 ? wp : 0;
+        const totalWeight = actualWk + actualWp;
+        akademikMap[sid] = totalWeight > 0
+          ? round2((rawAverage(groups.knowledge) * actualWk + rawAverage(groups.practice) * actualWp) / totalWeight)
+          : 0;
+      });
+      setStudentAkademik(akademikMap);
     } catch (e) {
       console.error(e);
       toast.error('Gagal memuat data');
@@ -103,9 +160,10 @@ const KartuKendaliPage = () => {
   const studentStats = useMemo(() => {
     return students.map(s => {
       const submittedCount = tasks.filter(t => submissions[t.id]?.includes(String(s.id))).length;
-      return { ...s, submitted: submittedCount, pending: Math.max(0, tasks.length - submittedCount) };
+      const akademik = studentAkademik[String(s.id)] ?? 0;
+      return { ...s, submitted: submittedCount, pending: Math.max(0, tasks.length - submittedCount), akademik };
     });
-  }, [students, tasks, submissions]);
+  }, [students, tasks, submissions, studentAkademik]);
 
   const filteredStudents = useMemo(() => {
     if (!searchQuery) return studentStats;
@@ -290,13 +348,29 @@ const KartuKendaliPage = () => {
                         {pendingCount === 0 ? 'LUNAS' : `${pendingCount} TERTUNDA`}
                       </span>
                     </div>
+                    <div className="mb-2">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                        Nilai Akademik <b>{student.akademik}</b>
+                        <span className="opacity-60 font-medium">({agreementWeights.knowledge}/{agreementWeights.practice})</span>
+                      </span>
+                    </div>
                     <div className="space-y-1.5 max-h-[200px] overflow-y-auto pr-1">
                       {tasks.map(task => {
                         const submitted = submissions[task.id]?.includes(String(student.id));
+                        const score = parseFloat(scores[task.id]?.[String(student.id)]);
                         return (
                           <div key={task.id} className="flex items-center gap-2 text-[11px]">
-                            {submitted ? <CheckCircle2 size={12} className="text-emerald-500" /> : <XCircle size={12} className="text-gray-300" />}
-                            <span className={submitted ? 'text-gray-400 line-through' : 'text-gray-700 dark:text-gray-300'}>{task.title}</span>
+                            {submitted ? <CheckCircle2 size={12} className="text-emerald-500 shrink-0" /> : <XCircle size={12} className="text-gray-300 shrink-0" />}
+                            <span className={`min-w-0 truncate ${submitted ? 'text-gray-400 line-through' : 'text-gray-700 dark:text-gray-300'}`}>{task.title}</span>
+                            {!isNaN(score) && (
+                              <span className={`ml-auto shrink-0 px-1.5 py-0.5 rounded text-[10px] font-black ${
+                                score >= 80 ? 'bg-emerald-100 text-emerald-700'
+                                  : score >= 70 ? 'bg-amber-100 text-amber-700'
+                                  : 'bg-rose-100 text-rose-700'
+                              }`}>
+                                {score % 1 === 0 ? score : score.toFixed(1)}
+                              </span>
+                            )}
                           </div>
                         );
                       })}

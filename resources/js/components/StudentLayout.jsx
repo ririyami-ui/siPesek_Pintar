@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   MonitorPlay, BookOpen, BarChart2, ClipboardList,
   LogOut, Menu, X, School, ChevronRight, User, Loader2,
@@ -39,7 +39,10 @@ export default function StudentLayout({ user, onLogout, children }) {
   const [studentInfo, setStudentInfo] = useState(null);
   const [schoolName, setSchoolName] = useState('Sekolah');
   const navigate = useNavigate();
-  const isParent = user?.role === 'parent';
+  const location = useLocation();
+  // Siswa dan wali memakai satu akun: saat membuka /orangtua, tampilkan
+  // navigasi wali murid walau role-nya student.
+  const isParent = user?.role === 'parent' || location.pathname.startsWith('/orangtua');
   const navItems = isParent ? PARENT_NAV : NAV_ITEMS;
 
   // Fetch student profile on mount

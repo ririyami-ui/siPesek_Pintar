@@ -253,6 +253,14 @@ function App() {
             <Route path="/siswa/pelanggaran" element={<StudentInfractions />} />
             <Route path="/siswa/perpustakaan" element={<StudentLibraryPage />} />
             <Route path="/siswa/laporan" element={<StudentParentReports />} />
+            <Route path="/orangtua"           element={<StudentDashboard />} />
+            <Route path="/orangtua/jadwal"    element={<StudentSchedule />} />
+            <Route path="/orangtua/kehadiran" element={<StudentAttendance />} />
+            <Route path="/orangtua/nilai"     element={<StudentGrades />} />
+            <Route path="/orangtua/tugas"     element={<StudentTasks />} />
+            <Route path="/orangtua/pelanggaran" element={<StudentInfractions />} />
+            <Route path="/orangtua/perpustakaan" element={<StudentLibraryPage />} />
+            <Route path="/orangtua/laporan" element={<StudentParentReports />} />
             <Route path="*"                element={<Navigate to="/siswa" replace />} />
           </Routes>
         </StudentLayout>
