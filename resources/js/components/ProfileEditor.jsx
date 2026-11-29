@@ -21,7 +21,7 @@ export default function ProfileEditor() {
     principalNip: '',
     academic_year: '',
     active_semester: 'Ganjil',
-    gemini_model: 'gemini-3.5-flash',
+    gemini_model: 'gemini-4-hydrogen',
     google_ai_api_key: '',
     schedule_notifications_enabled: true,
     school_days: 6,
@@ -48,7 +48,7 @@ export default function ProfileEditor() {
         principalNip: userProfile.principalNip || '',
         academic_year: userProfile.academic_year || userProfile.academicYear || '',
         active_semester: userProfile.active_semester || userProfile.activeSemester || 'Ganjil',
-        gemini_model: userProfile.gemini_model || userProfile.geminiModel || 'gemini-3.5-flash',
+        gemini_model: userProfile.gemini_model || userProfile.geminiModel || 'gemini-4-hydrogen',
         google_ai_api_key: userProfile.google_ai_api_key || userProfile.googleAiApiKey || '',
         schedule_notifications_enabled: userProfile.schedule_notifications_enabled !== undefined ? !!userProfile.schedule_notifications_enabled : true,
         school_days: userProfile.school_days || 6,
@@ -156,7 +156,7 @@ export default function ProfileEditor() {
         }
       }
 
-      data.append('gemini_model', formData.gemini_model || 'gemini-3.5-flash');
+      data.append('gemini_model', formData.gemini_model || 'gemini-4-hydrogen');
       data.append('google_ai_api_key', formData.google_ai_api_key || '');
       data.append('schedule_notifications_enabled', formData.schedule_notifications_enabled ? '1' : '0');
       data.append('audio_language', formData.audio_language || 'id-ID');
@@ -528,20 +528,18 @@ export default function ProfileEditor() {
               value={formData.gemini_model}
               onChange={(e) => handleInputChange('gemini_model', e.target.value)}
             >
-              <option value="gemini-3.8-flash">🚀 Gemini 3.8 Flash (Terbaru, Paling Cerdas)</option>
-              <option value="gemini-3.7-flash">🔥 Gemini 3.7 Flash (Cerdas, Hemat Token)</option>
-              <option value="gemini-3.6-flash">🚀 Gemini 3.6 Flash (Terbaru, Hemat Token)</option>
-              <option value="gemini-3.5-flash">✨ Gemini 3.5 Flash (Stabil, Paling Cerdas 2026)</option>
+              <option value="gemini-4-hydrogen">🚀 Gemini 4 Hydrogen (Default, Cepat & Cerdas)</option>
+              <option value="gemini-3.8-flash">⚡ Gemini 3.8 Flash (Stabil)</option>
+              <option value="gemini-3.6-flash">⚡ Gemini 3.6 Flash (Hemat Token)</option>
               <option value="gemini-3.5-flash-lite">⚡ Gemini 3.5 Flash-Lite (Ringan & Cepat)</option>
-              <option value="gemini-3.1-flash-lite">⚡ Gemini 3.1 Flash-Lite (Ringan & Cepat)</option>
-              <option value="gemini-3-flash-preview">🧪 Gemini 3 Flash Preview (Eksperimental)</option>
+              <option value="gemini-3.1-flash-lite">⚡ Gemini 3.1 Flash-Lite (Legacy)</option>
 
-              {!['gemini-3.8-flash','gemini-3.7-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3-flash-preview'].includes(formData.gemini_model) && (
+              {!['gemini-4-hydrogen','gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'].includes(formData.gemini_model) && (
                   <option value={formData.gemini_model}>{formData.gemini_model} (Aktif)</option>
                 )}
             </StyledSelect>
             <p className="text-[10px] text-gray-400 mt-1 italic">
-              *Model akan digunakan untuk semua fitur AI di aplikasi. ✨ Paling direkomendasikan: Gemini 3.8 Flash (stable, frontier performance).
+              *Model akan digunakan untuk semua fitur AI di aplikasi. 🚀 Paling direkomendasikan: Gemini 4 Hydrogen (cepat, stabil, tersedia di free tier).
             </p>
           </div>
         </div>

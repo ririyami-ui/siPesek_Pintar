@@ -10,7 +10,7 @@ class GeminiService
 {
     protected string $apiKey;
     protected string $baseUrl = 'https://generativelanguage.googleapis.com/v1beta';
-    protected string $model = 'gemini-3.5-flash';
+    protected string $model = 'gemini-4-hydrogen';
 
     public function __construct()
     {
@@ -61,11 +61,35 @@ class GeminiService
         // Jika masih kosong, gunakan default dari config (jangan pernah kosong,
         // karena URL model kosong akan menghasilkan request 404 dari API Gemini).
         if (empty($this->model)) {
-            $this->model = (string) config('services.gemini.model', 'gemini-3.5-flash');
+            $this->model = (string) config('services.gemini.model', 'gemini-4-hydrogen');
         }
+
+        // Model lama yang sudah di-shutdown/deprecated dipetakan ke pengganti aktif.
+        $this->model = $this->normalizeModel($this->model);
 
         // Clean values
         if ($this->apiKey === 'your_gemini_api_key_here') $this->apiKey = '';
+    }
+
+    /**
+     * Petakan model lama ke pengganti yang masih aktif.
+     */
+    protected function normalizeModel(?string $model): string
+    {
+        $model = trim((string) $model);
+        $prefix = str_starts_with($model, 'models/') ? 'models/' : '';
+        $name = $prefix !== '' ? substr($model, 7) : $model;
+
+        $aliases = [
+            'gemini-1.5-flash' => 'gemini-3.5-flash-lite',
+            'gemini-3-pro-preview' => 'gemini-4-hydrogen',
+            'gemini-3.1-flash-lite-preview' => 'gemini-3.5-flash-lite',
+            'gemini-3.5-flash' => 'gemini-3.6-flash',
+            'gemini-3.7-flash' => 'gemini-3.8-flash',
+            'gemini-3-flash-preview' => 'gemini-3.6-flash',
+        ];
+
+        return $prefix . ($aliases[$name] ?? $name);
     }
 
     /**
@@ -95,7 +119,7 @@ class GeminiService
         $retries = 3;
         $delay = 1000; // 1 second initial delay
         $lastError = null;
-        $finalModel = $modelOverride ?: $this->model;
+        $finalModel = $this->normalizeModel($modelOverride ?: $this->model);
 
         for ($i = 0; $i < $retries; $i++) {
             try {
@@ -111,15 +135,16 @@ class GeminiService
                 // Pastikan format model benar (models/nama-model)
                 $modelPath = str_starts_with($finalModel, 'models/') ? $finalModel : "models/{$finalModel}";
 
-                // Gemini 3.8 Flash tidak menerima temperature/top_p/top_k (deprecated sampling params)
-                // dan wajib memakai thinkingConfig (thinkingLevel). Model lain tetap pakai temperature.
-                $isGemini3_8Flash = str_starts_with($finalModel, 'gemini-3.8-flash');
+                // Gemini 3.8 Flash dan Gemini 4 tidak menerima temperature/top_p/top_k
+                // (deprecated sampling params) dan memakai thinkingConfig (thinkingLevel).
+                $usesThinkingConfig = str_starts_with($finalModel, 'gemini-3.8-flash')
+                    || str_starts_with($finalModel, 'gemini-4-');
 
                 $genConfig = [
                     'maxOutputTokens' => $maxTokens,
                 ];
 
-                if ($isGemini3_8Flash) {
+                if ($usesThinkingConfig) {
                     $genConfig['thinkingConfig'] = ['thinkingLevel' => 'MEDIUM'];
                 } else {
                     $genConfig['temperature'] = $temperature;
@@ -148,7 +173,22 @@ class GeminiService
 
                 if ($response->successful()) {
                     $data = $response->json();
-                    $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? null;
+                    // Model thinking dapat mengembalikan part thought sebelum jawaban.
+                    // Ambil text terakhir yang bukan thought agar tidak membaca summary/signatura.
+                    $parts = $data['candidates'][0]['content']['parts'] ?? [];
+                    if (!is_array($parts)) {
+                        $parts = [];
+                    }
+                    $text = null;
+                    foreach (array_reverse($parts) as $part) {
+                        if (!empty($part['thought'])) {
+                            continue;
+                        }
+                        if (isset($part['text']) && $part['text'] !== '') {
+                            $text = $part['text'];
+                            break;
+                        }
+                    }
                     if ($text === null) {
                         throw new \App\Exceptions\GeminiException('Gemini response empty (possibly blocked)');
                     }

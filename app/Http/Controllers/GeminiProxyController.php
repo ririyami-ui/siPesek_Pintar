@@ -20,10 +20,10 @@ class GeminiProxyController extends Controller
      *
      * POST /api/ai/proxy
      * {
-     *   "model": "gemini-3.5-flash",
+     *   "model": "gemini-4-hydrogen",
      *   "prompt": "string" | [{"text":"..."} | {"inlineData":{...}}],
      *   "isJson": false,
-     *   "maxTokens": 8192,
+     *   "maxTokens": 65536,
      *   "temperature": 0.7,
      *   "systemInstruction": "...",
      *   "apiKeyOverride": "..." (opsional, untuk tes key yang belum disimpan)

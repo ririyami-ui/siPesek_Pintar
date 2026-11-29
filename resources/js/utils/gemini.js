@@ -36,6 +36,18 @@ Intinya: **Jadilah teman diskusi yang cerdas, praktis, dan menyenangkan!**
 `;
 // --- END SI PINTAR BRAIN ---
 
+// Model lama yang sudah di-shutdown/deprecated dipetakan ke pengganti aktif.
+const LEGACY_GEMINI_MODELS = {
+  'gemini-1.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-3-pro-preview': 'gemini-4-hydrogen',
+  'gemini-3.1-flash-lite-preview': 'gemini-3.5-flash-lite',
+  'gemini-3.5-flash': 'gemini-3.6-flash',
+  'gemini-3.7-flash': 'gemini-3.8-flash',
+  'gemini-3-flash-preview': 'gemini-3.6-flash',
+};
+
+const normalizeModel = (model) => LEGACY_GEMINI_MODELS[model] || model;
+
 /**
  * Initializes or re-initializes the proxy model backed by the server-side Gemini proxy.
  * The server resolves the per-user API key and calls Google, so no key is exposed/blocked client-side.
@@ -47,7 +59,7 @@ export const getModel = (modelName, isJson = false) => {
   // 2. localStorage GEMINI_MODEL (synced from User Profile in SettingsContext)
   // 3. Fallback default
   const profileModel = localStorage.getItem('GEMINI_MODEL');
-  const selectedModel = modelName || profileModel || "gemini-3.1-flash-lite-preview";
+  const selectedModel = normalizeModel(modelName || profileModel || "gemini-4-hydrogen");
 
   return {
     generateContent: async (prompt) => {
@@ -55,7 +67,7 @@ export const getModel = (modelName, isJson = false) => {
         model: selectedModel,
         prompt,
         isJson,
-        maxTokens: 8192,
+        maxTokens: 65536,
         temperature: 0.7,
         systemInstruction: SIPINTAR_BRAIN,
       });
@@ -69,27 +81,11 @@ export const getModel = (modelName, isJson = false) => {
 };
 
 /**
- * Helper to handle generation with automatic fallback for experimental models.
+ * Helper to handle generation with retry/backoff.
  */
 const generateContentWithFallback = async (modelName, generateFn) => {
-  try {
-    const model = getModel(modelName);
-    return await retryWithBackoff(() => generateFn(model));
-  } catch (error) {
-    const errorMsg = error.message || "";
-    // If request failed and we were using the unstable preview model
-    if ((errorMsg.includes("503") || errorMsg.includes("429") || errorMsg.toLowerCase().includes("overloaded")) &&
-      modelName === "gemini-3-pro-preview") {
-
-      console.warn("Gemini 3.0 Pro Preview overloaded. Falling back to Gemini 3.1 Flash Lite.");
-      const fallbackModelName = "gemini-3.1-flash-lite-preview";
-      const fallbackModel = getModel(fallbackModelName);
-
-      // Retry once with the fallback model
-      return await retryWithBackoff(() => generateFn(fallbackModel), 1);
-    }
-    throw error;
-  }
+  const model = getModel(modelName);
+  return await retryWithBackoff(() => generateFn(model));
 };
 
 
@@ -1468,7 +1464,7 @@ ${(BSKAP_DATA.pedagogis.differentiation_strategies || []).map(s => `      - **${
  * @returns {Promise<string>} The generated markdown content.
  */
 export const generateHandout = async (data) => {
-  const model = getModel(data.modelName || 'gemini-3.1-flash-lite-preview');
+  const model = getModel(data.modelName || 'gemini-4-hydrogen');
 
   const prompt = `
     Anda adalah "Mesin Intelijen Kurikulum Nasional" yang bertugas menyusun **Bahan Ajar (Handout/Modul)** yang inovatif, mendalam, dan selaras dengan administrasi guru.

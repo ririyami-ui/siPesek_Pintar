@@ -12,7 +12,7 @@ export const SettingsProvider = ({ children }) => {
     const [settings, setSettings] = useState({
         activeSemester: 'Ganjil',
         academicYear: '',
-        geminiModel: 'gemini-3.1-flash-lite-preview',
+        geminiModel: 'gemini-4-hydrogen',
         scheduleNotificationsEnabled: true,
         userProfile: null,
         loadingSettings: true,
@@ -274,7 +274,7 @@ export const SettingsProvider = ({ children }) => {
                 ...prev,
                 activeSemester: profile.active_semester || 'Ganjil',
                 academicYear: profile.academic_year || '',
-                geminiModel: profile.gemini_model || 'gemini-3.1-flash-lite-preview',
+                geminiModel: profile.gemini_model || 'gemini-4-hydrogen',
                 scheduleNotificationsEnabled: profile.schedule_notifications_enabled ?? true,
                 userProfile: { 
                     ...profile, 
