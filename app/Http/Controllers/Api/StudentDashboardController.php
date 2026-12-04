@@ -167,7 +167,7 @@ class StudentDashboardController extends Controller
                     'absen'     => $student->absen ?? '-',
                     'nis'       => $student->nis ?? '-',
                     'nisn'      => $student->nisn ?? '-',
-                    'photo_url' => $student->authUser?->photo_url ?? null,
+                    'photo_url' => $student->photo_url ?? $student->authUser?->photo_url ?? null,
                     'gender'    => $student->gender ?? 'L',
                     'class_id'  => $student->class_id,
                     'birth_place' => $student->birth_place ?? '-',
@@ -225,7 +225,7 @@ class StudentDashboardController extends Controller
                     'absen'     => $student->absen ?? '-',
                     'nis'       => $student->nis ?? '-',
                     'nisn'      => $student->nisn ?? '-',
-                    'photo_url' => $student->authUser?->photo_url ?? null,
+                    'photo_url' => $student->photo_url ?? $student->authUser?->photo_url ?? null,
                     'gender'    => $student->gender ?? 'L',
                     'class_id'  => $student->class_id,
                     'birth_place' => $student->birth_place ?? '-',
@@ -384,17 +384,7 @@ class StudentDashboardController extends Controller
 
         $todayAttendance = Attendance::where('student_id', $student->id)->whereDate('date', $today)->first();
 
-        // Add student photo URL and gender for avatar
-        $studentPhoto = null;
-        $possibleExtensions = ['png', 'jpg', 'jpeg'];
-        foreach ($possibleExtensions as $ext) {
-            $filename = "student_photos/{$student->nisn}.{$ext}";
-            if (file_exists(public_path($filename))) {
-                $studentPhoto = asset($filename);
-                break;
-            }
-        }
-
+        // Foto siswa diambil lewat Student::photo_url (berdasarkan NISN).
         $currentSessionData = $currentSession ? [
             'subject_id'    => $currentSession->subject_id,
             'subject_name'  => $currentSession->subject?->name ?? $currentSession->activity_name ?? 'Kegiatan',
@@ -417,7 +407,7 @@ class StudentDashboardController extends Controller
                 'absen'     => $student->absen ?? '-',
                 'nis'       => $student->nis ?? '-',
                 'nisn'      => $student->nisn ?? '-',
-                'photo_url' => $student->authUser?->photo_url ?? null,
+                'photo_url' => $student->photo_url ?? $student->authUser?->photo_url ?? null,
                 'gender'    => $student->gender ?? 'L',
                 'class_id'  => $student->class_id,
                 'birth_place' => $student->birth_place ?? '-',

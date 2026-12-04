@@ -416,6 +416,9 @@ class GradeController extends Controller
         if ($request->has('academic_year')) {
             $query->where('academic_year', $request->academic_year);
         }
+        if ($request->filled('date_start') && $request->filled('date_end')) {
+            $query->whereBetween('date', [$request->date_start, $request->date_end]);
+        }
 
         $grades = $query->orderBy('date', 'desc')->get();
 
@@ -440,7 +443,9 @@ class GradeController extends Controller
             $grades, 
             $request->semester, 
             $request->academic_year,
-            $subjectIds
+            $subjectIds,
+            $request->input('date_start'),
+            $request->input('date_end')
         );
 
         return response()->json([
@@ -453,6 +458,102 @@ class GradeController extends Controller
             'radar_data'         => $calculatedData['radar_data'],
             'warnings'           => $calculatedData['warnings'],
             'overall_nilai_akhir'=> $calculatedData['overall_nilai_akhir'],
+        ]);
+    }
+
+    /**
+     * Ringkasan nilai seluruh siswa dalam satu kelas (batch).
+     *
+     * Menggantikan pemanggilan /grades/summary/{id} per siswa pada halaman
+     * Rekapitulasi, sehingga rekap kelas cukup satu request.
+     */
+    public function getClassSummary(Request $request)
+    {
+        $validated = $request->validate([
+            'class_id' => 'required|exists:classes,id',
+            'subject_id' => 'nullable|exists:subjects,id',
+            'semester' => 'nullable|string',
+            'academic_year' => 'nullable|string',
+            'date_start' => 'nullable|date',
+            'date_end' => 'nullable|date',
+        ]);
+
+        $user = Auth::user();
+        $classId = $validated['class_id'];
+        $isWali = \App\Models\SchoolClass::where('id', $classId)
+            ->where('user_id', $user->id)
+            ->exists();
+
+        $students = Student::where('class_id', $classId)->orderBy('absen')->get();
+        if ($students->isEmpty()) {
+            return response()->json(['summaries' => (object) []]);
+        }
+
+        $query = Grade::query()
+            ->with(['subject'])
+            ->whereIn('student_id', $students->pluck('id'));
+
+        if ($request->filled('subject_id')) {
+            $query->where('subject_id', $request->subject_id);
+        }
+        if ($request->has('semester')) {
+            $query->where('semester', $request->semester);
+        }
+        if ($request->has('academic_year')) {
+            $query->where('academic_year', $request->academic_year);
+        }
+        if ($request->filled('date_start') && $request->filled('date_end')) {
+            $query->whereBetween('date', [$request->date_start, $request->date_end]);
+        }
+
+        // [SECURITY] Guru non-wali: hanya nilai yang ia input sendiri.
+        if (!$user->isAdmin() && !$isWali) {
+            $query->where('user_id', $user->id);
+        }
+
+        $gradesByStudent = $query->orderBy('date', 'desc')->get()->groupBy('student_id');
+
+        // [SECURITY] Guru non-wali: batasi ringkasan kehadiran ke mapel yang diampu.
+        $subjectIds = null;
+        if (!$user->isAdmin() && !$isWali) {
+            $teacher = \App\Models\Teacher::where('auth_user_id', $user->id)->first();
+            $subjectIds = $teacher
+                ? \App\Models\TeacherAssignment::where('teacher_id', $teacher->id)
+                    ->pluck('subject_id')
+                    ->unique()
+                    ->toArray()
+                : [];
+        }
+
+        $gradeService = new GradeCalculationService();
+        $summaries = [];
+
+        foreach ($students as $student) {
+            $studentGrades = $gradesByStudent->get($student->id, collect());
+            $calculatedData = $gradeService->calculateStudentGrades(
+                $student,
+                $studentGrades,
+                $request->semester,
+                $request->academic_year,
+                $subjectIds,
+                $request->input('date_start'),
+                $request->input('date_end')
+            );
+
+            $summaries[$student->id] = [
+                'by_subject'         => $calculatedData['by_subject'],
+                'total_grades'       => $studentGrades->count(),
+                'weights'            => $calculatedData['weights'],
+                'attendance_summary' => $calculatedData['attendance_summary'],
+                'infraction_summary' => $calculatedData['infraction_summary'],
+                'radar_data'         => $calculatedData['radar_data'],
+                'warnings'           => $calculatedData['warnings'],
+                'overall_nilai_akhir'=> $calculatedData['overall_nilai_akhir'],
+            ];
+        }
+
+        return response()->json([
+            'summaries' => (object) $summaries,
         ]);
     }
 }

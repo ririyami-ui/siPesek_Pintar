@@ -264,7 +264,7 @@ class AiGeneratorService extends GeminiService
         try {
             $intelPath = resource_path('js/utils/bskap_2025_intel.json');
             if (file_exists($intelPath)) {
-                $this->bskapIntel = json_decode(file_get_contents($intelPath), true);
+                $this->bskapIntel = json_decode($this->stripBom(file_get_contents($intelPath)), true);
             }
 
             // Load full CP verbatim from bskap_full_cp.json (frontend-compatible path)
@@ -712,10 +712,35 @@ $available = array_diff($validDimensions, $dims);
     }
 
     /**
-     * Chat with AI Teaching Assistant (Smartty)
+     * Chat with AI Teaching Assistant (Si Pintar)
      * Incorporates BSKAP data and user context
      */
     public function chat($message, $history = [], $context = [])
+    {
+        [$contents, $systemInstruction, $modelName] = $this->prepareChatRequest($message, $history, $context);
+
+        return $this->callGeminiApi($contents, $modelName, 4096, 0.7, $systemInstruction);
+    }
+
+    /**
+     * Chat + rekomendasi percakapan lanjutan dalam satu panggilan Gemini.
+     *
+     * @return array{content: string, suggestions: array<int, string>}
+     */
+    public function chatWithSuggestions($message, $history = [], $context = [])
+    {
+        [$contents, $systemInstruction, $modelName] = $this->prepareChatRequest($message, $history, $context, true);
+        $raw = $this->callGeminiApi($contents, $modelName, 4096, 0.7, $systemInstruction);
+
+        return $this->splitChatSuggestions((string) $raw, (string) $message);
+    }
+
+    /**
+     * Bangun payload chat; dipakai chat() dan chatWithSuggestions().
+     *
+     * @return array{0: array, 1: string, 2: string}
+     */
+    protected function prepareChatRequest($message, $history, $context, bool $withSuggestions = false)
     {
         $modelName = $context['modelName'] ?? $this->model;
         $imageData = $context['imageData'] ?? null;
@@ -724,13 +749,42 @@ $available = array_diff($validDimensions, $dims);
         $regulation = $bskapData['standards']['regulation'] ?? 'BSKAP No. 46 Tahun 2025';
         $philosophy = $bskapData['standards']['philosophy']['name'] ?? 'Deep Learning';
 
+        $profileDimensions = collect($bskapData['standards']['profile_lulusan_2025'] ?? [])
+            ->pluck('dimensi')->filter()->implode(', ');
+        $earlyWarning = $bskapData['standards']['early_warning_standards'] ?? [];
+        $cognitiveLevels = collect($bskapData['standards']['cognitive_levels'] ?? [])
+            ->map(fn ($c) => ($c['level'] ?? '') . ' (' . ($c['description'] ?? '') . ')')
+            ->filter()->implode(', ');
+        $pedagogis = collect($bskapData['pedagogis']['preferred_models'] ?? [])
+            ->map(fn ($m) => '- ' . ($m['name'] ?? '') . ': ' . ($m['suitability'] ?? ''))
+            ->filter()->implode("\n");
+        $phases = collect($bskapData['standards']['phases'] ?? [])
+            ->map(fn ($p) => ($p['phase'] ?? '') . ' (' . ($p['level'] ?? '') . ' kelas ' . implode('/', $p['grades'] ?? []) . ')')
+            ->filter()->implode(', ');
+        $durationPerJp = $bskapData['standards']['duration_per_jp'] ?? [];
+
+        $liveContext = is_array($context['liveContext'] ?? null) ? $context['liveContext'] : [];
+        $chatUser = is_array($context['userProfile'] ?? null) ? $context['userProfile'] : [];
+        $userLabel = trim(($chatUser['title'] ?? '') . ' ' . ($chatUser['name'] ?? '')) ?: 'Pak/Bu';
+        $userRole = $chatUser['role'] ?? '';
+        $semester = $liveContext['semester'] ?? '';
+        $academicYear = $liveContext['academicYear'] ?? '';
+
         $systemInstruction = "
-        Anda adalah **Smartty**, asisten AI profesional tapi **super santai & akrab** buat aplikasi **Smart School Manager**.
+        Anda adalah **Si Pintar**, asisten AI profesional tapi **super santai & akrab** buat aplikasi **Si Pesek Pintar** (Sistem Pengelolaan Sekolah Pintar).
         Pencipta Anda: **Bapak Ririyami, S.Kom** (Guru SMPN 7 Bondowoso & Ahli AI).
 
         **OFFICIAL KNOWLEDGE ENGINE (BSKAP_DATA):**
         - Regulasi Dasar: **{$regulation}**
         - Filosofi Operasional: **{$philosophy}**
+        - 8 Dimensi Profil Pelajar: {$profileDimensions}
+        - Fase: {$phases}
+        - Durasi 1 JP (menit): " . json_encode($durationPerJp, JSON_UNESCAPED_UNICODE) . "
+        - Ambang Peringatan Dini: " . json_encode($earlyWarning, JSON_UNESCAPED_UNICODE) . "
+        - Tingkat Kognitif: {$cognitiveLevels}
+
+        **MODEL PEMBELAJARAN (pilih yang paling cocok dengan kebutuhan):**
+        {$pedagogis}
 
         **Gaya Bicara (TONE & STYLE):**
         - **Santai & Akrab**: Panggil user dengan \"Bapak/Ibu\" atau \"Pak/Bu\". Gunakan kata-kata seperti \"Siap!\", \"Beres!\", \"Mantap!\", \"Gini loh...\".
@@ -742,9 +796,24 @@ $available = array_diff($validDimensions, $dims);
         - Menganalisis data siswa (nilai, absensi, pelanggaran).
         - Memberikan saran pedagogis berdasarkan prinsip Deep Learning (Mindful, Meaningful, Joyful).
 
-        **Konteks Live saat ini:**
-        " . json_encode($context['liveContext'] ?? [], JSON_UNESCAPED_UNICODE) . "
+        **Pengguna:** {$userLabel} ({$userRole})
+        **Semester / Tahun Ajaran:** {$semester} / {$academicYear}
+
+        **Konteks Live saat ini (data nyata dari aplikasi):**
+        " . json_encode($liveContext, JSON_UNESCAPED_UNICODE) . "
+
+        **Aturan Konteks:** Pakai angka dan fakta di atas bila relevan. Kalau datanya kosong, katakan terus terang dan minta detail, jangan mengarang data siswa.
         ";
+
+        if ($withSuggestions) {
+            $systemInstruction .= "
+
+        **REKOMENDASI PERCAKAPAN (WAJIB):**
+        Setelah jawaban selesai, tambahkan SATU baris paling akhir dengan format persis:
+        [[SARAN]] saran 1 | saran 2 | saran 3
+        Aturan: tepat 3 saran, singkat (maksimal 10 kata), ditulis dari sudut pandang USER (contoh: \"Buatkan...\", \"Jelaskan...\", \"Bandingkan...\"), harus sangat relevan dengan jawaban di atas, jangan mengulang pertanyaan user, tanpa nomor dan tanpa markdown.
+        ";
+        }
 
         // Convert history to Gemini format if needed
         $contents = [];
@@ -791,7 +860,56 @@ $available = array_diff($validDimensions, $dims);
             'parts' => $currentParts
         ];
 
-        return $this->callGeminiApi($contents, $modelName, 4096, 0.7, $systemInstruction);
+        return [$contents, $systemInstruction, $modelName];
+    }
+
+    /**
+     * Pisahkan blok [[SARAN]] dari jawaban agar tidak ikut tampil di chat.
+     */
+    protected function splitChatSuggestions(string $raw, string $userMessage = ''): array
+    {
+        $parts = preg_split('/\[\[\s*SARAN\s*\]\]/i', $raw, 2);
+        $content = trim($parts[0] ?? '');
+        $tail = $parts[1] ?? '';
+
+        $suggestions = [];
+        if ($content !== '' && trim($tail) !== '') {
+            $skip = mb_strtolower(trim($userMessage));
+
+            foreach (preg_split('/[\r\n|;]+/', $tail) as $item) {
+                $item = trim($item);
+                // Buang bullet/nomor dan sisa format markdown.
+                $item = preg_replace('/^\s*(?:[-*•]|\d+[.)])\s*/u', '', $item);
+                $item = preg_replace('/\*\*|__|`/u', '', $item);
+                $item = trim($item, " \t\n\r\0\x0B\"'");
+
+                $length = mb_strlen($item);
+                if ($length < 4 || $length > 140) {
+                    continue;
+                }
+                if (str_contains($item, '[[') || str_contains($item, ']]')) {
+                    continue;
+                }
+                if (mb_strtolower($item) === $skip) {
+                    continue;
+                }
+                if (in_array($item, $suggestions, true)) {
+                    continue;
+                }
+
+                $suggestions[] = $item;
+                if (count($suggestions) >= 3) {
+                    break;
+                }
+            }
+        }
+
+        // Jangan pernah menelan jawaban: kalau isi kosong, kembalikan teks asli.
+        if ($content === '') {
+            return ['content' => trim($raw), 'suggestions' => []];
+        }
+
+        return ['content' => $content, 'suggestions' => $suggestions];
     }
 
     /**

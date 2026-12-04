@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import api from '../lib/axios';
-import { runEarlyWarningAnalysis, getAllStudents } from '../utils/analysis';
+import { runEarlyWarningAnalysis } from '../utils/analysis';
 import StyledSelect from '../components/StyledSelect';
 import { useSettings } from '../utils/SettingsContext';
 import {
@@ -27,7 +27,6 @@ const classifyWarning = (warning) => {
 const EarlyWarningPage = () => {
   const navigate = useNavigate();
   const [flaggedStudents, setFlaggedStudents] = useState([]);
-  const [allStudents, setAllStudents] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [classes, setClasses] = useState([]);
   const [subjects, setSubjects] = useState([]);
@@ -58,15 +57,13 @@ const EarlyWarningPage = () => {
 
         const analysisScope = isRadarMode ? currentRombel : 'me';
         
-        const [flaggedResults, allStudentsData, classesRes, subjectsRes] = await Promise.all([
+        const [flaggedResults, classesRes, subjectsRes] = await Promise.all([
           runEarlyWarningAnalysis(analysisScope, activeSemester, academicYear, geminiModel, currentClassId),
-          getAllStudents(null, isRadarMode ? currentRombel : null),
           api.get('/classes?all=true'),
           api.get('/subjects')
         ]);
-        
+
         setFlaggedStudents(flaggedResults);
-        setAllStudents(allStudentsData);
         
         const classList = classesRes.data.data || classesRes.data || [];
         setClasses(classList.map(c => ({ id: String(c.id), ...c })).sort((a, b) => (a.rombel || '').localeCompare(b.rombel || '')));

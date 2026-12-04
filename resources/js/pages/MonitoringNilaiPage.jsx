@@ -120,7 +120,10 @@ const ClassMonitorCard = ({ item, navigate }) => {
                 </div>
                 <div className="mt-4 flex flex-col items-center">
                     <button 
-                        onClick={() => navigate(`/rekapitulasi?classId=${item.id}`)}
+                        onClick={() => {
+                    const subjectParam = activeSubject?.subject_id ? `&subjectId=${activeSubject.subject_id}` : '';
+                    navigate(`/rekapitulasi?classId=${item.id}${subjectParam}`);
+                }}
                         className="text-[10px] font-black uppercase text-indigo-600 hover:text-indigo-700 tracking-[0.2em] bg-indigo-50 dark:bg-indigo-900/40 px-4 py-2 rounded-xl transition-all active:scale-95 border border-indigo-100 dark:border-indigo-800"
                     >
                         Access Monitor Details →

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../lib/axios';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
@@ -21,6 +22,7 @@ import { generateJurnalRecapPDF, generateNilaiRecapPDF, generateViolationRecapPD
 import { exportAttendanceMatrixExcel, exportAttendanceMatrixPDF } from '../utils/ExportAttendanceUtils';
 import { getAllGrades, getAllAttendance, getAllInfractions } from '../utils/analysis';
 import { useSettings } from '../utils/SettingsContext';
+import { getAttitudePredicate } from '../utils/attitude';
 
 const GRADE_TYPE_LABELS = {
   formatif: 'Formatif',
@@ -60,6 +62,7 @@ const getNilaiItemLegend = (item) => {
 
 const RekapitulasiPage = () => {
   const { activeSemester, academicYear } = useSettings();
+  const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState('kehadiran');
   const [dailyTab, setDailyTab] = useState('rangkuman'); // 'rangkuman' or 'harian'
 
@@ -105,6 +108,8 @@ const RekapitulasiPage = () => {
   const [selectedNilaiSubject, setSelectedNilaiSubject] = useState('');
   const [nilaiData, setNilaiData] = useState([]);
   const [nilaiItems, setNilaiItems] = useState([]);
+  // Ambang kelulusan (KKM/KKTP) untuk kartu Kelulusan & warna NA.
+  const [nilaiKkm, setNilaiKkm] = useState(75);
 
   // Pelanggaran State
   const [violationStartDate, setViolationStartDate] = useState('');
@@ -115,6 +120,18 @@ const RekapitulasiPage = () => {
   // Signing Location State
   const [signingLocation, setSigningLocation] = useState('Jakarta');
   const [isDetectingLocation, setIsDetectingLocation] = useState(false);
+
+  // Drill-down dari Monitoring Nilai: /rekapitulasi?classId=..&subjectId=..
+  useEffect(() => {
+    const classId = searchParams.get('classId');
+    if (!classId) return;
+
+    setActiveTab('nilai');
+    setSelectedNilaiClass(classId);
+
+    const subjectId = searchParams.get('subjectId');
+    if (subjectId) setSelectedNilaiSubject(subjectId);
+  }, [searchParams]);
 
 
 
@@ -625,26 +642,35 @@ const RekapitulasiPage = () => {
     }
     setIsLoadingNilai(true);
     try {
-      const [studentsRes, agreementRes] = await Promise.all([
+      const [studentsRes, agreementRes, summaryRes] = await Promise.all([
         api.get('/students', { params: { class_id: selectedNilaiClass } }),
-        api.get(`/class-agreements/${selectedNilaiClass}`).catch(() => ({ data: { knowledge_weight: 40, practice_weight: 60, academic_weight: 50, attitude_weight: 50 } }))
+        api.get(`/class-agreements/${selectedNilaiClass}`).catch(() => ({ data: { knowledge_weight: 40, practice_weight: 60, academic_weight: 50, attitude_weight: 50 } })),
+        api.get('/grades/class-summary', {
+          params: {
+            class_id: selectedNilaiClass,
+            subject_id: selectedNilaiSubject,
+            semester: activeSemester,
+            academic_year: academicYear,
+            date_start: nilaiStartDate,
+            date_end: nilaiEndDate
+          }
+        })
       ]);
 
       const fetchedStudents = studentsRes.data.data || studentsRes.data || [];
+      const summariesByStudent = summaryRes.data.summaries || {};
 
-      const summaryPromises = fetchedStudents.map(st =>
-        api.get(`/grades/summary/${st.id}`, {
-          params: { semester: activeSemester, academic_year: academicYear }
-        })
-          .then(res => ({ student: st, summary: res.data }))
-          .catch(() => null)
-      );
-      const summaries = (await Promise.all(summaryPromises)).filter(Boolean);
+      // Satu request untuk seluruh kelas. Siswa tidak boleh hilang dari rekap
+      // hanya karena ringkasannya kosong/gagal; baris tetap tampil dengan nilai 0.
+      const summaries = fetchedStudents.map(st => ({
+        student: st,
+        summary: summariesByStudent[st.id] || summariesByStudent[String(st.id)] || null
+      }));
 
       // Kumpulkan seluruh butir nilai pada mapel terpilih, dikelompokkan per penilaian.
       const itemsByKey = new Map();
       summaries.forEach(({ summary }) => {
-        const subjectEntry = summary.by_subject?.find(s => String(s.subject_id) === String(selectedNilaiSubject));
+        const subjectEntry = summary?.by_subject?.find(s => String(s.subject_id) === String(selectedNilaiSubject));
         subjectEntry?.by_type?.forEach(typeGroup => {
           typeGroup.records?.forEach(record => {
             const itemKey = getGradeItemKey(record, typeGroup.type);
@@ -675,9 +701,9 @@ const RekapitulasiPage = () => {
       const accessorByItem = new Map(sortedItems.map(item => [item.itemKey, item.accessor]));
 
       const finalNilaiData = summaries.map(({ student, summary }) => {
-        const subjectEntry = summary.by_subject?.find(s => String(s.subject_id) === String(selectedNilaiSubject));
+        const subjectEntry = summary?.by_subject?.find(s => String(s.subject_id) === String(selectedNilaiSubject));
         const nilaiAkhir = subjectEntry?.nilai_akhir ?? 0;
-        const nilaiSikap = subjectEntry?.nilai_sikap ?? (100 - (summary.infraction_summary?.total_points || 0));
+        const nilaiSikap = subjectEntry?.nilai_sikap ?? Math.max(0, 100 - (summary?.infraction_summary?.total_points || 0));
         const praktikAvg = subjectEntry?.avg_practice ?? 0;
         const knowledgeAvg = subjectEntry?.avg_knowledge ?? 0;
         const formatifGroup = subjectEntry?.by_type?.find(g => String(g.type).toLowerCase() === 'formatif');
@@ -756,20 +782,6 @@ const RekapitulasiPage = () => {
     saveAs(data, `Rekapitulasi_Nilai_${classObj?.rombel || selectedNilaiClass}_${subjectObj?.name || selectedNilaiSubject}_${nilaiStartDate}_${nilaiEndDate}.xlsx`);
   };
 
-  const getAttitudePredicate = (score) => {
-    if (score >= 91) return 'Sangat Baik';
-    if (score >= 81) return 'Baik';
-    if (score >= 71) return 'Cukup';
-    return 'Kurang';
-  };
-
-  const calculateNilaiSikap = (currentScore) => {
-    if (currentScore > 90) return 'Sangat Baik';
-    else if (currentScore >= 75) return 'Baik';
-    else if (currentScore >= 60) return 'Cukup';
-    else return 'Kurang';
-  };
-
   const generateDeskripsi = (studentName, studentViolations, currentScore, nilaiSikap) => {
     if (studentViolations.length === 0) {
       return `Tidak ada catatan pelanggaran. Nilai Sikap: ${nilaiSikap} (Skor: ${currentScore})`;
@@ -843,7 +855,7 @@ const RekapitulasiPage = () => {
 
       const finalViolationData = Object.values(studentViolationSummary).map(studentData => {
         const currentScore = 100 - studentData.totalPointsDeducted;
-        const nilaiSikap = calculateNilaiSikap(currentScore);
+        const nilaiSikap = getAttitudePredicate(currentScore);
         const deskripsi = generateDeskripsi(studentData.name, studentData.violationsDetail, currentScore, nilaiSikap);
         return {
           ...studentData,
@@ -1338,7 +1350,7 @@ const RekapitulasiPage = () => {
           {activeTab === 'nilai' && (
             <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
               <div className="bg-white dark:bg-surface-dark rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Mata Pelajaran</label>
                     <StyledSelect value={selectedNilaiSubject} onChange={(e) => setSelectedNilaiSubject(e.target.value)}>
@@ -1360,6 +1372,16 @@ const RekapitulasiPage = () => {
                   <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Akhir</label>
                     <StyledInput type="date" value={nilaiEndDate} onChange={(e) => setNilaiEndDate(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">KKM / KKTP</label>
+                    <StyledInput
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={nilaiKkm}
+                      onChange={(e) => setNilaiKkm(Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0)))}
+                    />
                   </div>
                 </div>
                 <div className="mt-6 flex gap-2">
@@ -1406,8 +1428,8 @@ const RekapitulasiPage = () => {
                       color="red"
                     />
                     <SummaryCard
-                      title="Kelulusan"
-                      value={`${Math.round((nilaiData.filter(d => parseFloat(d.NA) >= 75).length / nilaiData.length) * 100)}%`}
+                      title={`Kelulusan (NA ≥ ${nilaiKkm})`}
+                      value={`${Math.round((nilaiData.filter(d => parseFloat(d.NA) >= nilaiKkm).length / nilaiData.length) * 100)}%`}
                       icon={<CheckCircle className="w-8 h-8 text-blue-500" />}
                       color="blue"
                     />
@@ -1429,7 +1451,7 @@ const RekapitulasiPage = () => {
                                 {col.accessor === 'name' ? (
                                   <div className="font-semibold text-gray-900 dark:text-white">{row[col.accessor]}</div>
                                 ) : col.accessor === 'NA' ? (
-                                  <span className={`font-bold ${parseFloat(row[col.accessor]) >= 75 ? 'text-green-600' : 'text-red-500'}`}>
+                                  <span className={`font-bold ${parseFloat(row[col.accessor]) >= nilaiKkm ? 'text-green-600' : 'text-red-500'}`}>
                                     {row[col.accessor]}
                                   </span>
                                 ) : (

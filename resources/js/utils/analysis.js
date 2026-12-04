@@ -167,13 +167,20 @@ export const getAllInfractions = async (userId = null, studentId = null, semeste
 export const runEarlyWarningAnalysis = async (userId = null, activeSemester, academicYear, modelName, classId = null) => {
   try {
     // 1. Fetch all necessary data in parallel
-    const [students, grades, attendance, journals, infractions] = await Promise.all([
+    const [studentsRaw, grades, attendance, journals, infractions] = await Promise.all([
       getAllStudents(userId),
       getAllGrades(userId, null, activeSemester, academicYear, classId),
       getAllAttendance(userId, null, activeSemester, academicYear, classId),
       getAllJournals(userId, activeSemester, academicYear, classId),
       getAllInfractions(userId, null, activeSemester, academicYear, classId),
     ]);
+
+    // Batasi siswa ke kelas yang dianalisis bila classId diberikan (Radar Perwalian).
+    // Data nilai/absensi/jurnal/pelanggaran sudah difilter per kelas, jadi pencarian
+    // siswa juga harus mengikuti scope yang sama.
+    const students = classId
+      ? studentsRaw.filter(s => String(s.classId ?? s.class_id) === String(classId))
+      : studentsRaw;
 
     const flaggedStudents = {};
 

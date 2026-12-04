@@ -421,26 +421,30 @@ const createSystemInstruction = (userProfile, liveContext = null) => {
  * @param {string} modelName - The model name.
  * @param {string|null} imageData - Optional base64 image data.
  * @param {Object} liveContext - Optional real-time class data stats.
- * @returns {Promise<string>} The generated response text.
+ * @returns {Promise<{content: string, suggestions: string[]}>} The generated response text and follow-up suggestions.
  */
 export async function generateChatResponse(history, newMessage, userProfile, modelName, imageData = null, liveContext = null) {
   try {
-    const sanitizedHistory = history.map(({ image, ...rest }) => rest);
+    const sanitizedHistory = history.map(({ image, suggestions, ...rest }) => rest);
     // Send to backend instead of direct Google SDK call
     const response = await api.post('/ai/chat', {
       message: newMessage,
       history: sanitizedHistory.slice(0, -1), // History excluding the latest message which is sent separately
       context: {
         liveContext,
+        userProfile,
       },
       modelName,
       imageData
     });
 
-    return response.data.content || response.data.response || "Maaf, Si Pintar tidak bisa merespons saat ini.";
+    return {
+      content: response.data.content || response.data.response || "Maaf, Si Pintar tidak bisa merespons saat ini.",
+      suggestions: Array.isArray(response.data.suggestions) ? response.data.suggestions : [],
+    };
   } catch (error) {
     console.error("Error in generateChatResponse (Backend):", error);
-    return handleGeminiError(error, "generateChatResponse");
+    return { content: handleGeminiError(error, "generateChatResponse"), suggestions: [] };
   }
 }
 

@@ -518,7 +518,9 @@ export const generateNilaiRecapPDF = (nilaiData, schoolName, startDate, endDate,
       chunks.push(remaining.slice(0, take));
       remaining = remaining.slice(take);
     }
-    chunks.push(remaining);
+    if (remaining.length > 0 || chunks.length === 0) {
+      chunks.push(remaining);
+    }
 
     chunks.forEach((chunk, index) => {
       if (index > 0) {

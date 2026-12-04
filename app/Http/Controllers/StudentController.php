@@ -18,8 +18,14 @@ class StudentController extends Controller
         /** @var \App\Models\User $user */
         $user = auth()->user();
 
-        // [BYPASS] If searching, look through ALL students (essential for library/barcode)
-        if ($search = request('search')) {
+        $search = request('search');
+        // Pagination bersifat opt-in agar pemanggil lama yang butuh daftar penuh
+        // (absensi, nilai, cetak kartu, dll) tetap mendapatkan semua baris.
+        $paginate = request()->boolean('paginate') && !request()->boolean('all');
+
+        // [BYPASS] If searching, look through ALL students (essential for library/barcode).
+        // Hanya untuk pencarian cepat; request paginasi/`all` tetap memakai query penuh.
+        if ($search && !$paginate && !request()->boolean('all')) {
             $students = Student::where(function($q) use ($search) {
                 $q->where('name', 'like', "%$search%")
                   ->orWhere('nis', 'like', "%$search%")
@@ -57,7 +63,7 @@ class StudentController extends Controller
         }
 
         // Add Search Functionality (Support NISN, NIS, and Name)
-        if ($search = request('search')) {
+        if ($search) {
             $query->where(function($q) use ($search) {
                 $q->where('name', 'like', "%$search%")
                   ->orWhere('nis', 'like', "%$search%")
@@ -65,6 +71,28 @@ class StudentController extends Controller
                   ->orWhere('nis', $search) // Exact match for leading zeros
                   ->orWhere('nisn', $search); // Exact match for leading zeros
             });
+        }
+
+        if ($paginate) {
+            $perPage = max(1, min((int) request('per_page', 25), 200));
+
+            // Kode siswa terakhir dipakai form tambah siswa; dihitung dari scope
+            // pengguna sebelum query diurutkan berdasarkan rombel.
+            $lastStudentCode = (clone $query)
+                ->orderByDesc('students.id')
+                ->value('students.code');
+
+            $students = $query
+                ->select('students.*')
+                ->join('classes', 'students.class_id', '=', 'classes.id')
+                ->orderBy('classes.rombel')
+                ->orderByRaw('CAST(students.absen AS UNSIGNED)')
+                ->with('class')
+                ->paginate($perPage);
+
+            return response()->json(array_merge($students->toArray(), [
+                'meta' => ['last_student_code' => $lastStudentCode],
+            ]));
         }
 
         $students = $query

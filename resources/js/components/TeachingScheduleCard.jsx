@@ -6,6 +6,7 @@ import { Clock, CheckCircle, PlayCircle, Bell, CalendarOff, Calendar, Gift, Coff
 import { LocalNotifications } from '@capacitor/local-notifications';
 import Countdown from './Countdown'; // Import Countdown component
 import { getTopicForSchedule } from '../utils/topicUtils';
+import { getCategoryLabel } from '../utils/holidayData';
 import api from '../lib/axios';
 
 moment.updateLocale('id', {
@@ -300,10 +301,10 @@ const TeachingScheduleCard = ({ schedules, currentTime, holiday, programs, class
   useEffect(() => {
     const triggerNotifications = async () => {
       if (permissionGranted !== true) return;
-      // Jangan kirim notifikasi jadwal saat hari libur/agenda khusus aktif
-      if (holiday && isBlockingHoliday(holiday)) return;
 
       schedules.forEach(async (schedule) => {
+        // Saat libur/ujian hanya jadwal mengajar yang dimatikan; non-KBM tetap aktif.
+        if (holiday && isBlockingHoliday(holiday) && (schedule.type ?? 'teaching') !== 'non-teaching') return;
         const { status } = getScheduleStatus(schedule);
         if (status === 'upcoming-soon' && !notifiedSchedules.has(schedule.id)) {
           const title = schedule.type === 'non-teaching' ? "Jadwal Non-KBM Segera Dimulai!" : "Jadwal Mengajar Segera Dimulai!";
@@ -359,7 +360,10 @@ const TeachingScheduleCard = ({ schedules, currentTime, holiday, programs, class
 
 
   // Filter: Show Teaching or Active Non-Teaching
-  const visibleSchedules = shouldHideSchedules ? [] : schedules.filter(s => {
+  const visibleSchedules = schedules.filter(s => {
+    // Saat libur/ujian, jadwal mengajar disembunyikan; non-KBM tetap tampil.
+    if (shouldHideSchedules && (s.type ?? 'teaching') !== 'non-teaching') return false;
+
     // 1. Get current status
     const { status } = getScheduleStatus(s);
 
@@ -395,6 +399,7 @@ const TeachingScheduleCard = ({ schedules, currentTime, holiday, programs, class
         {holiday && (() => {
           const greeting = getHolidayGreeting(holiday);
           const isAgenda = holiday.is_holiday === 0 || holiday.is_holiday === false;
+          const isUjian = holiday.category === 'ujian' || holiday.category === 'ujian_semester';
           return (
             <div className="w-full p-5 bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 rounded-2xl shadow-xl border border-white/30 text-white animate-fade-in-up relative overflow-hidden group mb-3">
               <div className="absolute -top-10 -right-10 w-40 h-40 bg-white/10 rounded-full blur-2xl group-hover:scale-110 transition-transform duration-700"></div>
@@ -407,11 +412,11 @@ const TeachingScheduleCard = ({ schedules, currentTime, holiday, programs, class
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="text-lg font-extrabold tracking-tight leading-tight">{holiday.name}</h3>
+                        <h3 className="text-lg font-extrabold tracking-tight leading-tight">{holiday.name || holiday.title}</h3>
                         <span className="flex h-2 w-2 rounded-full bg-white animate-ping"></span>
                       </div>
                       <p className="text-[10px] font-bold uppercase tracking-widest opacity-80 mt-0.5">
-                        {isAgenda ? 'Agenda Kegiatan' : 'Hari Libur'}
+                        {isAgenda ? 'Agenda Kegiatan' : (isUjian ? getCategoryLabel(holiday.category) : 'Hari Libur')}
                       </p>
                     </div>
                   </div>

@@ -1,59 +1,67 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
+import { Loader2 } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import DashboardLayout from './components/DashboardLayout.jsx';
 import StudentLayout from './components/StudentLayout.jsx';
-import LoginPage from './pages/LoginPage.jsx';
-import DashboardPage from './pages/DashboardPage.jsx';
-import JadwalPage from './pages/JadwalPage.jsx';
-import AbsensiPage from './pages/AbsensiPage.jsx';
-import NilaiPage from './pages/NilaiPage.jsx';
-import JurnalPage from './pages/JurnalPage.jsx';
-import MasterDataPage from './pages/MasterDataPage.jsx';
-import RekapitulasiPage from './pages/RekapitulasiPage.jsx';
-import AboutPage from './pages/AboutPage.jsx';
-import AsistenGuruPage from './pages/AsistenGuruPage.jsx';
-import EarlyWarningPage from './pages/EarlyWarningPage.jsx';
-import PelanggaranPage from './pages/PelanggaranPage.jsx';
-import AnalisisKelasPage from './pages/AnalisisKelasPage.jsx';
-import AnalisisUlanganHarianPage from './pages/AnalisisUlanganHarianPage.jsx';
-import LeaderboardPage from './pages/LeaderboardPage.jsx';
-import ProgramMengajarPage from './pages/ProgramMengajarPage.jsx';
-import LessonPlanPage from './pages/LessonPlanPage.jsx';
-import LkpdGeneratorPage from './pages/LkpdGeneratorPage.jsx';
-import QuizGeneratorPage from './pages/QuizGeneratorPage.jsx';
-import PenugasanPage from './pages/PenugasanPage.jsx';
-import RekapIndividuPage from './pages/RekapIndividuPage.jsx';
-import HandoutGeneratorPage from './pages/HandoutGeneratorPage.jsx';
-import PortfolioPage from './pages/PortfolioPage.jsx';
-import KartuKendaliPage from './pages/KartuKendaliPage.jsx';
-import AssessmentKktpPage from './pages/PenilaianKktpPage.jsx';
-import MonitoringAbsensiPage from './pages/MonitoringAbsensiPage.jsx';
-import MonitoringNilaiPage from './pages/MonitoringNilaiPage.jsx';
-import AbsensiTerlewatPage from './pages/AbsensiTerlewatPage.jsx';
-import WaliKelasPage from './pages/WaliKelasPage.jsx';
 import LibrarianLayout from './components/LibrarianLayout.jsx';
-import LibraryDashboardPage from './pages/library/LibraryDashboardPage.jsx';
-import BookCatalogPage from './pages/library/BookCatalogPage.jsx';
-import LoanManagementPage from './pages/library/LoanManagementPage.jsx';
-// Student (Parent) portal pages
-import StudentDashboard from './pages/StudentDashboard.jsx';
-import StudentAttendance from './pages/StudentAttendance.jsx';
-import StudentGrades from './pages/StudentGrades.jsx';
-import StudentTasks from './pages/StudentTasks.jsx';
-import StudentInfractions from './pages/StudentInfractions.jsx';
-import StudentLibraryPage from './pages/StudentLibraryPage.jsx';
-import StudentSchedule from './pages/StudentSchedule.jsx';
-import StudentParentReports from './pages/StudentParentReports.jsx';
-import MonitoringLaporanOrtu from './pages/MonitoringLaporanOrtu.jsx';
-import AppInstallationsPage from './pages/AppInstallationsPage.jsx';
-import PengumumanPage from './pages/PengumumanPage.jsx';
+import LoginPage from './pages/LoginPage.jsx';
 import { ChatProvider } from './utils/ChatContext.jsx';
 import { SettingsProvider } from './utils/SettingsContext.jsx';
 import InstallPwaCard from './components/InstallPwaCard.jsx';
 import WelcomeScreen from './components/WelcomeScreen.jsx';
 
 import './index.css';
+
+// Halaman dimuat terpisah (lazy) agar bundle awal tidak membawa seluruh aplikasi.
+const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'));
+const JadwalPage = lazy(() => import('./pages/JadwalPage.jsx'));
+const AbsensiPage = lazy(() => import('./pages/AbsensiPage.jsx'));
+const NilaiPage = lazy(() => import('./pages/NilaiPage.jsx'));
+const JurnalPage = lazy(() => import('./pages/JurnalPage.jsx'));
+const MasterDataPage = lazy(() => import('./pages/MasterDataPage.jsx'));
+const RekapitulasiPage = lazy(() => import('./pages/RekapitulasiPage.jsx'));
+const AboutPage = lazy(() => import('./pages/AboutPage.jsx'));
+const AsistenGuruPage = lazy(() => import('./pages/AsistenGuruPage.jsx'));
+const EarlyWarningPage = lazy(() => import('./pages/EarlyWarningPage.jsx'));
+const PelanggaranPage = lazy(() => import('./pages/PelanggaranPage.jsx'));
+const AnalisisKelasPage = lazy(() => import('./pages/AnalisisKelasPage.jsx'));
+const AnalisisUlanganHarianPage = lazy(() => import('./pages/AnalisisUlanganHarianPage.jsx'));
+const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage.jsx'));
+const ProgramMengajarPage = lazy(() => import('./pages/ProgramMengajarPage.jsx'));
+const LessonPlanPage = lazy(() => import('./pages/LessonPlanPage.jsx'));
+const LkpdGeneratorPage = lazy(() => import('./pages/LkpdGeneratorPage.jsx'));
+const QuizGeneratorPage = lazy(() => import('./pages/QuizGeneratorPage.jsx'));
+const PenugasanPage = lazy(() => import('./pages/PenugasanPage.jsx'));
+const RekapIndividuPage = lazy(() => import('./pages/RekapIndividuPage.jsx'));
+const HandoutGeneratorPage = lazy(() => import('./pages/HandoutGeneratorPage.jsx'));
+const PortfolioPage = lazy(() => import('./pages/PortfolioPage.jsx'));
+const KartuKendaliPage = lazy(() => import('./pages/KartuKendaliPage.jsx'));
+const AssessmentKktpPage = lazy(() => import('./pages/PenilaianKktpPage.jsx'));
+const MonitoringAbsensiPage = lazy(() => import('./pages/MonitoringAbsensiPage.jsx'));
+const MonitoringNilaiPage = lazy(() => import('./pages/MonitoringNilaiPage.jsx'));
+const AbsensiTerlewatPage = lazy(() => import('./pages/AbsensiTerlewatPage.jsx'));
+const WaliKelasPage = lazy(() => import('./pages/WaliKelasPage.jsx'));
+const LibraryDashboardPage = lazy(() => import('./pages/library/LibraryDashboardPage.jsx'));
+const BookCatalogPage = lazy(() => import('./pages/library/BookCatalogPage.jsx'));
+const LoanManagementPage = lazy(() => import('./pages/library/LoanManagementPage.jsx'));
+const StudentDashboard = lazy(() => import('./pages/StudentDashboard.jsx'));
+const StudentAttendance = lazy(() => import('./pages/StudentAttendance.jsx'));
+const StudentGrades = lazy(() => import('./pages/StudentGrades.jsx'));
+const StudentTasks = lazy(() => import('./pages/StudentTasks.jsx'));
+const StudentInfractions = lazy(() => import('./pages/StudentInfractions.jsx'));
+const StudentLibraryPage = lazy(() => import('./pages/StudentLibraryPage.jsx'));
+const StudentSchedule = lazy(() => import('./pages/StudentSchedule.jsx'));
+const StudentParentReports = lazy(() => import('./pages/StudentParentReports.jsx'));
+const MonitoringLaporanOrtu = lazy(() => import('./pages/MonitoringLaporanOrtu.jsx'));
+const AppInstallationsPage = lazy(() => import('./pages/AppInstallationsPage.jsx'));
+const PengumumanPage = lazy(() => import('./pages/PengumumanPage.jsx'));
+
+const PageLoader = () => (
+  <div className="flex items-center justify-center min-h-[300px]">
+    <Loader2 className="animate-spin text-purple-600" size={32} />
+  </div>
+);
 
 import api from './lib/axios';
 
@@ -226,6 +234,7 @@ function App() {
     if (user.role === 'parent') {
       return (
         <StudentLayout user={user} student={null} onLogout={() => setUser(null)}>
+          <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/orangtua"           element={<StudentDashboard />} />
             <Route path="/orangtua/jadwal"    element={<StudentSchedule />} />
@@ -237,6 +246,7 @@ function App() {
             <Route path="/orangtua/laporan" element={<StudentParentReports />} />
             <Route path="*"                element={<Navigate to="/orangtua" replace />} />
           </Routes>
+          </Suspense>
         </StudentLayout>
       );
     }
@@ -244,6 +254,7 @@ function App() {
     if (user.role === 'student') {
       return (
         <StudentLayout user={user} student={null} onLogout={() => setUser(null)}>
+          <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/siswa"           element={<StudentDashboard />} />
             <Route path="/siswa/jadwal"    element={<StudentSchedule />} />
@@ -263,6 +274,7 @@ function App() {
             <Route path="/orangtua/laporan" element={<StudentParentReports />} />
             <Route path="*"                element={<Navigate to="/siswa" replace />} />
           </Routes>
+          </Suspense>
         </StudentLayout>
       );
     }
@@ -279,18 +291,21 @@ function App() {
       
       return (
         <LibrarianLayout user={user} onLogout={() => setUser(null)}>
+          <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/library/dashboard" element={<LibraryDashboardPage />} />
             <Route path="/library/books" element={<BookCatalogPage />} />
             <Route path="/library/loans" element={<LoanManagementPage />} />
             <Route path="*" element={<Navigate to="/library/dashboard" replace />} />
           </Routes>
+          </Suspense>
         </LibrarianLayout>
       );
     }
 
     return (
       <DashboardLayout user={user} onLogout={() => setUser(null)}>
+        <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/jadwal" element={<JadwalPage />} />
@@ -327,6 +342,7 @@ function App() {
           <Route path="/pengumuman" element={<PengumumanPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </DashboardLayout>
     );
   };

@@ -7,18 +7,25 @@ import { useSettings } from '../utils/SettingsContext';
 const useScheduleNotifications = () => {
   const { scheduleNotificationsEnabled } = useSettings();
   const [schedules, setSchedules] = useState([]);
+  const [holidays, setHolidays] = useState([]);
   const [permissionGranted, setPermissionGranted] = useState(null);
 
-  // Fetch schedules
+  // Fetch schedules and holidays
   useEffect(() => {
     const fetchSchedules = async () => {
       try {
-        const res = await api.get('/schedules');
+        const [res, holidayRes] = await Promise.all([
+          api.get('/schedules'),
+          api.get('/holidays').catch(() => ({ data: { data: [] } })),
+        ]);
         const scheduleList = res.data.data || res.data || [];
+        const holidayList = holidayRes.data?.data || holidayRes.data || [];
         setSchedules(scheduleList.map(s => ({ ...s, id: String(s.id) })));
+        setHolidays(Array.isArray(holidayList) ? holidayList : []);
       } catch (error) {
         console.error("Error fetching schedules for notifications:", error);
         setSchedules([]);
+        setHolidays([]);
       }
     };
     fetchSchedules();
@@ -73,9 +80,25 @@ const useScheduleNotifications = () => {
         'Senin': 1, 'Selasa': 2, 'Rabu': 3, 'Kamis': 4, 'Jumat': 5, 'Sabtu': 6, 'Minggu': 0
       };
 
+      // [LIBUR/UJIAN] Jadwal mengajar tidak diberi notifikasi bila tanggalnya
+      // jatuh pada libur seharian (termasuk ujian). Non-KBM tetap bernotifikasi.
+      const isFullDayHoliday = (date) => holidays.some(h => {
+        if (!h.is_holiday || h.is_emergency || (!h.start_date && !h.date)) return false;
+        const hStart = moment(h.start_date || h.date).startOf('day');
+        const hEnd = moment(h.end_date || h.date).endOf('day');
+        return date.isBetween(hStart, hEnd, null, '[]');
+      });
+
       schedules.forEach((schedule, index) => {
         const dayOfWeek = daysMap[schedule.day];
         if (dayOfWeek === undefined) return;
+
+        if ((schedule.type ?? 'teaching') === 'teaching') {
+          const todayStart = moment().startOf('day');
+          const occurrence = todayStart.clone().day(dayOfWeek);
+          if (occurrence.isBefore(todayStart)) occurrence.add(7, 'days');
+          if (isFullDayHoliday(occurrence)) return;
+        }
 
         if (!schedule.startTime || typeof schedule.startTime !== 'string' || !schedule.startTime.includes(':')) {
           return;
@@ -99,10 +122,14 @@ const useScheduleNotifications = () => {
 
         const idString = `1${dayOfWeek}${startHour.toString().padStart(2, '0')}${startMinute.toString().padStart(2, '0')}${index.toString().padStart(2, '0')}`;
 
+        const isNonTeaching = schedule.type === 'non-teaching';
+
         notificationsToSchedule.push({
           id: parseInt(idString.substring(0, 9)),
-          title: 'Jadwal Mengajar Segera Dimulai!',
-          body: `${schedule.subject} di Kelas ${displayClass} akan dimulai dalam 5 menit.`,
+          title: isNonTeaching ? 'Jadwal Non-KBM Segera Dimulai!' : 'Jadwal Mengajar Segera Dimulai!',
+          body: isNonTeaching
+            ? `${schedule.activity_name || 'Kegiatan'} akan dimulai dalam 5 menit.`
+            : `${schedule.subject} di Kelas ${displayClass} akan dimulai dalam 5 menit.`,
           schedule: {
             on: {
               weekday: dayOfWeek,
@@ -132,7 +159,7 @@ const useScheduleNotifications = () => {
 
     const interval = setInterval(scheduleNotifications, 24 * 60 * 60 * 1000);
     return () => clearInterval(interval);
-  }, [schedules, scheduleNotificationsEnabled]);
+  }, [schedules, holidays, scheduleNotificationsEnabled]);
 
   return null;
 };

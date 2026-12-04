@@ -8,12 +8,21 @@ use App\Models\Infraction;
 use App\Models\Student;
 use App\Models\StudentActivityPoint;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 
 /**
  * Service to calculate a student's weighted final score based on Class Agreement and Infractions.
  */
 class GradeCalculationService
 {
+    /**
+     * Cache kesepakatan kelas per instance agar rekap satu kelas tidak
+     * mengulang query yang sama untuk setiap siswa.
+     *
+     * @var array<int|string, ClassAgreement|null>
+     */
+    protected array $agreementCache = [];
+
     /**
      * Calculate comprehensive grades for a student.
      * 
@@ -22,9 +31,11 @@ class GradeCalculationService
      * @param string|null $semester Optional semester filter for infractions
      * @param string|null $academicYear Optional academic year filter for infractions
      * @param array|null $subjectIds Optional subject filter (null = semua mapel, [] = kosong/tanpa akses)
+     * @param string|null $dateStart Optional start date (YYYY-MM-DD) for the recap period
+     * @param string|null $dateEnd Optional end date (YYYY-MM-DD) for the recap period
      * @return array
      */
-    public function calculateStudentGrades(Student $student, Collection $grades, $semester = null, $academicYear = null, ?array $subjectIds = null): array
+    public function calculateStudentGrades(Student $student, Collection $grades, $semester = null, $academicYear = null, ?array $subjectIds = null, $dateStart = null, $dateEnd = null): array
     {
         // 1. Attendance Summary
         $attendanceQuery = Attendance::where('student_id', $student->id);
@@ -43,6 +54,10 @@ class GradeCalculationService
             $startDate = $semester === 'Ganjil' ? "{$yearStart}-07-01" : "{$yearEnd}-01-01";
             $endDate = $semester === 'Ganjil' ? "{$yearStart}-12-31" : "{$yearEnd}-06-30";
             $attendanceQuery->whereBetween('date', [$startDate, $endDate]);
+        }
+
+        if ($dateStart && $dateEnd) {
+            $attendanceQuery->whereBetween('date', [$dateStart, $dateEnd]);
         }
 
         $attendances = $attendanceQuery->get();
@@ -64,14 +79,17 @@ class GradeCalculationService
         $infractionsQuery = Infraction::where('student_id', $student->id);
         if ($semester) $infractionsQuery->where('semester', $semester);
         if ($academicYear) $infractionsQuery->where('academic_year', $academicYear);
-        
+        if ($dateStart && $dateEnd) {
+            $infractionsQuery->whereBetween('date', [$dateStart, $dateEnd]);
+        }
+
         $infractions = $infractionsQuery->orderBy('date', 'desc')->get();
         $totalInfractionPoints = $infractions->sum('points');
         $penalty = $totalInfractionPoints;
         $infPenalty = ($totalInfractionPoints / 100) * 10;
 
         // 3. Class Agreement (Weights)
-        $agreement = ClassAgreement::where('class_id', $student->class_id)->first();
+        $agreement = $this->resolveAgreement($student->class_id);
         $wk = ($agreement?->knowledge_weight ?? 40) / 100;
         $wp = ($agreement?->practice_weight ?? 60) / 100;
         $wa = ($agreement?->academic_weight ?? 50) / 100;
@@ -88,6 +106,9 @@ class GradeCalculationService
             $startDate = $semester === 'Ganjil' ? "{$yearStart}-07-01" : "{$yearEnd}-01-01";
             $endDate = $semester === 'Ganjil' ? "{$yearStart}-12-31" : "{$yearEnd}-06-30";
             $keaktifanQuery->whereBetween('date', [$startDate, $endDate]);
+        }
+        if ($dateStart && $dateEnd) {
+            $keaktifanQuery->whereBetween('date', [$dateStart, $dateEnd]);
         }
         $totalKeaktifanPoints = $keaktifanQuery->sum('point');
         $maxKeaktifanPoints = 50; // 50 poin = 100% (dapat disesuaikan)
@@ -113,18 +134,32 @@ class GradeCalculationService
                 ? (($avg_knowledge * $actual_wk) + ($avg_practice * $actual_wp)) / $total_academic_weight_used 
                 : 0;
 
-            $base_attitude = $attitudeScores->count() > 0 ? $attitudeScores->avg('score') : 100;
+            $hasAttitude = $attitudeScores->count() > 0;
+            $base_attitude = $hasAttitude ? $attitudeScores->avg('score') : 100;
             $nilai_sikap   = max(0, $base_attitude - $penalty);
+
+            // Tanpa nilai sikap, komponen sikap tidak boleh menyumbang NA
+            // (jangan memakai asumsi 100). Bobot akademik dinormalisasi ulang
+            // agar total komponen yang tersedia tetap 100%.
+            if ($hasAttitude) {
+                $waComp = $wa;
+                $wsComp = $ws;
+            } else {
+                // $wa/$ws sudah berupa fraksi dari total. Tanpa sikap, hanya
+                // komponen akademik yang tersedia, sehingga memakai 100%.
+                $waComp = 1;
+                $wsComp = 0;
+            }
 
             // Integrasi keaktifan: bobot 10% dari nilai akhir, hanya jika ada data keaktifan
             if ($totalKeaktifanPoints > 0) {
                 $wk_act = 0.10;
-                $wa_adj = $wa * (1 - $wk_act);
-                $ws_adj = $ws * (1 - $wk_act);
+                $wa_adj = $waComp * (1 - $wk_act);
+                $ws_adj = $wsComp * (1 - $wk_act);
                 $nilai_akhir   = round(($nilai_akademik * $wa_adj) + ($nilai_sikap * $ws_adj) + ($keaktifanPct * $wk_act), 2);
             } else {
-                $wa_adj = $wa;
-                $ws_adj = $ws;
+                $wa_adj = $waComp;
+                $ws_adj = $wsComp;
                 $nilai_akhir   = round(($nilai_akademik * $wa_adj) + ($nilai_sikap * $ws_adj), 2);
             }
 
@@ -230,5 +265,21 @@ class GradeCalculationService
             'warnings'   => $warnings,
             'overall_nilai_akhir' => $overallNilaiAkhir
         ];
+    }
+
+    /**
+     * Ambil kesepakatan kelas sekali per instance (dipakai ulang lintas siswa).
+     */
+    protected function resolveAgreement($classId)
+    {
+        if (!$classId) {
+            return null;
+        }
+
+        if (!array_key_exists($classId, $this->agreementCache)) {
+            $this->agreementCache[$classId] = ClassAgreement::resolveForClass($classId, Auth::id());
+        }
+
+        return $this->agreementCache[$classId];
     }
 }

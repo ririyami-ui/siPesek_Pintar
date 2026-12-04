@@ -48,6 +48,13 @@ export default function WaliKelasPage() {
         classData = classRes.data.data;
         setMyClass(classData);
 
+        // Endpoint mengembalikan 200 dengan data null bila guru bukan wali kelas.
+        // Hentikan request berikutnya agar tidak mengakses classData.id dari null.
+        if (!classData) {
+          setIsLoading(false);
+          return;
+        }
+
         // 2. Get Students
         const studentsRes = await api.get('/students', { params: { class_id: classData.id } });
         const studentList = studentsRes.data.data || studentsRes.data || [];

@@ -375,9 +375,12 @@ class AiFeaturesController extends Controller
             $context['modelName'] = $request->input('modelName');
             $context['imageData'] = $request->input('imageData');
 
-            $result = $this->aiService->chat($message, $history, $context);
+            $result = $this->aiService->chatWithSuggestions($message, $history, $context);
 
-            return response()->json(['content' => $result]);
+            return response()->json([
+                'content' => $result['content'],
+                'suggestions' => $result['suggestions'],
+            ]);
         } catch (\Exception $e) {
             Log::error('Error in Smartty Chat: '.$e->getMessage());
 

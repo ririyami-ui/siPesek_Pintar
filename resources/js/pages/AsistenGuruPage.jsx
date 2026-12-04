@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Send, Bot, User, Loader, Mic, MicOff, Image as ImageIcon, X, Trash2, Volume2, VolumeX, StopCircle, Sparkles } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
@@ -6,6 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import 'katex/dist/katex.min.css'; // Import KaTeX CSS
 import { generateChatResponse } from '../utils/gemini';
+import { getChatSuggestions } from '../utils/chatSuggestions';
 import api from '../lib/axios';
 import toast from 'react-hot-toast';
 import { useChat } from '../utils/ChatContext.jsx';
@@ -31,23 +32,28 @@ const AsistenGuruPage = () => {
   const textareaRef = useRef(null);
   const recognitionRef = useRef(null); // Ref for SpeechRecognition instance
   const fileInputRef = useRef(null); // Ref for file input
+  const pendingPromptRef = useRef(null); // Prompt dari URL ?prompt= yang belum dikirim
+  const userTypedRef = useRef(false); // Menandai user sudah mengetik agar prompt URL tidak menimpa
+  const promptSentRef = useRef(false); // Mencegah prompt URL terkirim dua kali
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(true);
 
   const fetchLiveContext = async () => {
     setFetchingContext(true);
     try {
-      // Fetch recent attendance, grades, journals via API
-      const [attRes, gradesRes, journalsRes] = await Promise.all([
+      // Fetch recent attendance, grades, journals, students via API
+      const [attRes, gradesRes, journalsRes, studentsRes] = await Promise.all([
         api.get('/attendances', { params: { semester: activeSemester, academic_year: academicYear } }),
         api.get('/grades', { params: { semester: activeSemester, academic_year: academicYear } }),
-        api.get('/journals', { params: { semester: activeSemester, academic_year: academicYear } })
+        api.get('/journals', { params: { semester: activeSemester, academic_year: academicYear } }),
+        api.get('/students')
       ]);
 
       // Handle both direct array and {data: []} structure
       const attendance = Array.isArray(attRes.data) ? attRes.data : (attRes.data?.data || []);
       const grades = Array.isArray(gradesRes.data) ? gradesRes.data : (gradesRes.data?.data || []);
       const journalsData = Array.isArray(journalsRes.data) ? journalsRes.data : (journalsRes.data?.data || []);
+      const students = Array.isArray(studentsRes.data) ? studentsRes.data : (studentsRes.data?.data || []);
       const journals = journalsData.map(j => ({
         date: j.date,
         material: j.topic,
@@ -57,9 +63,19 @@ const AsistenGuruPage = () => {
 
       // Summarize
       const stats = {
-        totalStudents: 0, // We could fetch this too if needed
+        semester: activeSemester,
+        academicYear,
+        totalStudents: students.length,
         avgAttendance: attendance.length > 0 ? (attendance.filter(a => a.status === 'hadir').length / attendance.length * 100).toFixed(1) : '?',
+        attendanceBreakdown: {
+          hadir: attendance.filter(a => a.status === 'hadir').length,
+          sakit: attendance.filter(a => a.status === 'sakit').length,
+          izin: attendance.filter(a => a.status === 'izin').length,
+          alpa: attendance.filter(a => a.status === 'alpa').length
+        },
         avgGrade: grades.length > 0 ? (grades.reduce((a, b) => a + parseFloat(b.score || 0), 0) / grades.length).toFixed(1) : '?',
+        lowGradeCount: grades.filter(g => parseFloat(g.score || 0) < 65).length,
+        recentMaterials: journals.map(j => j.material).filter(Boolean),
         recentChallenges: journals.filter(j => j.challenges).map(j => j.challenges),
         lastUpdate: new Date().toLocaleString('id-ID')
       };
@@ -157,6 +173,29 @@ const AsistenGuruPage = () => {
     }
   }, [chatHistory, autoSpeak, loading]);
 
+  // Rekomendasi lanjutan: hanya tampil setelah balasan Si Pintar selesai.
+  // Prioritaskan saran dari AI (sudah kontekstual); fallback heuristik hanya pelengkap.
+  const suggestions = useMemo(() => {
+    if (loading || loadingHistory) return [];
+    const lastMessage = chatHistory[chatHistory.length - 1];
+    if (!lastMessage || lastMessage.role !== 'model') return [];
+    const lastUserMessage = [...chatHistory].reverse().find((message) => message.role === 'user');
+    const userText = lastUserMessage?.parts?.[0]?.text || '';
+    const fromAi = Array.isArray(lastMessage.suggestions)
+      ? lastMessage.suggestions.filter((item) => typeof item === 'string' && item.trim()).slice(0, 3)
+      : [];
+
+    if (fromAi.length >= 3) return fromAi;
+
+    const fallback = getChatSuggestions(
+      lastMessage.parts?.[0]?.text || '',
+      userText,
+      chatHistory.length,
+      3
+    );
+    return [...fromAi, ...fallback.filter((item) => !fromAi.includes(item))].slice(0, 3);
+  }, [chatHistory, loading, loadingHistory]);
+
   useEffect(() => {
     if (settingsProfile) {
       setUserProfile(settingsProfile);
@@ -164,29 +203,26 @@ const AsistenGuruPage = () => {
     }
   }, [settingsProfile, activeSemester, academicYear]);
 
+  // Ambil prompt dari URL sekali saat mount, lalu bersihkan URL agar tidak dibaca ulang
   useEffect(() => {
-    // Check for prompt in query parameters
     const params = new URLSearchParams(window.location.search);
     const initialPrompt = params.get('prompt');
 
-    if (initialPrompt && userProfile && !loading && !loadingHistory) {
-      // Clear the prompt from URL to avoid re-triggering
-      const newUrl = window.location.pathname;
-      window.history.replaceState({}, '', newUrl);
-
-      // Trigger message send
-      setInput(initialPrompt);
+    if (initialPrompt) {
+      pendingPromptRef.current = initialPrompt;
+      window.history.replaceState({}, '', window.location.pathname);
     }
+  }, []);
+
+  // Kirim prompt URL setelah profil siap. Jangan timpa ketikan user yang sudah mulai.
+  useEffect(() => {
+    const prompt = pendingPromptRef.current;
+    if (!prompt || !userProfile || loading || loadingHistory || promptSentRef.current || userTypedRef.current) return;
+
+    promptSentRef.current = true;
+    pendingPromptRef.current = null;
+    handleSendMessage(prompt);
   }, [userProfile, loading, loadingHistory]);
-
-  // Effect to handle auto-sending when input is set from URL
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const initialPrompt = params.get('prompt');
-    if (input === initialPrompt && initialPrompt && !loading && !loadingHistory) {
-      handleSendMessage();
-    }
-  }, [input]);
 
   useEffect(() => {
     if (userProfile && chatHistory.length === 1 && (chatHistory[0].parts[0].text.includes("Selamat datang") || chatHistory[0].parts[0].text.includes("Halo! Saya Si Pintar"))) {
@@ -223,8 +259,8 @@ const AsistenGuruPage = () => {
   }, [chatHistory, loading]);
 
   const handleInputChange = (e) => {
+    userTypedRef.current = true;
     setInput(e.target.value);
-    autoResizeTextarea();
   };
 
   const autoResizeTextarea = () => {
@@ -233,6 +269,12 @@ const AsistenGuruPage = () => {
       textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 120)}px`; // Limit max height
     }
   };
+
+  // Ukur tinggi textarea setelah React meng-commit nilai baru, bukan di onChange.
+  // scrollHeight yang dibaca di onChange masih berisi teks lama dan memaksa reflow tiap ketikan.
+  useLayoutEffect(() => {
+    autoResizeTextarea();
+  }, [input]);
 
   // --- Voice Input Logic ---
   useEffect(() => {
@@ -255,12 +297,12 @@ const AsistenGuruPage = () => {
 
         recognition.onresult = (event) => {
           const transcript = event.results[0][0].transcript;
+          userTypedRef.current = true;
           setInput(prev => {
             const newValue = prev ? `${prev} ${transcript}` : transcript;
             return newValue;
           });
-          // Trigger resize after state update
-          setTimeout(autoResizeTextarea, 0);
+          // Tinggi textarea diurus oleh useLayoutEffect([input])
         };
 
         recognition.onerror = (event) => {
@@ -360,11 +402,12 @@ const AsistenGuruPage = () => {
   };
   // -------------------------
 
-  const handleSendMessage = async () => {
-    if (!input.trim() && !selectedImage) return;
+  const handleSendMessage = async (overrideText = null) => {
+    const textToSend = overrideText ?? input;
+    if (!textToSend.trim() && !selectedImage) return;
 
     // Construct user message object, potentially with image
-    const userMessageContent = { role: 'user', parts: [{ text: input }] };
+    const userMessageContent = { role: 'user', parts: [{ text: textToSend }] };
     if (selectedImage) {
       // Store image in history for display (optional: you might want to optimize this for long history)
       // For display purposes, we can add a local property or just use the base64
@@ -373,25 +416,25 @@ const AsistenGuruPage = () => {
 
     addMessageToHistory(userMessageContent);
 
-    const currentInput = input;
+    const currentInput = textToSend;
     const currentImage = selectedImage;
 
     setInput('');
     setSelectedImage(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
 
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-    }
     setLoading(true);
 
     try {
       // Pass the updated history to the generate function
       const updatedHistory = [...chatHistory, userMessageContent];
       // Pass image and live context explicitly to the service
-      const responseText = await generateChatResponse(updatedHistory, currentInput, userProfile, geminiModel, currentImage, liveContext);
+      const response = await generateChatResponse(updatedHistory, currentInput, userProfile, geminiModel, currentImage, liveContext);
 
-      const modelMessage = { role: 'model', parts: [{ text: responseText }] };
+      const modelMessage = { role: 'model', parts: [{ text: response.content }] };
+      if (response.suggestions?.length) {
+        modelMessage.suggestions = response.suggestions;
+      }
       addMessageToHistory(modelMessage);
 
     } catch (error) {
@@ -514,6 +557,30 @@ const AsistenGuruPage = () => {
                 {message.role === 'user' && <User className="w-6 h-6 sm:w-8 sm:h-8 text-gray-500 flex-shrink-0" />}
               </div>
             ))}
+            {suggestions.length > 0 && (
+              <div className="flex items-start gap-2 sm:gap-3 justify-start mb-4">
+                <div className="w-6 h-6 sm:w-8 sm:h-8 flex-shrink-0" />
+                <div className="max-w-[85%] sm:max-w-lg">
+                  <div className="flex items-center gap-1.5 mb-1.5 text-xs font-medium text-gray-500 dark:text-gray-400">
+                    <Sparkles size={13} className="text-purple-500" />
+                    <span>Lanjutkan percakapan</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {suggestions.map((suggestion) => (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        onClick={() => handleSendMessage(suggestion)}
+                        disabled={loading || loadingHistory}
+                        className="text-left text-xs sm:text-sm px-3 py-1.5 rounded-full border border-blue-200 dark:border-blue-700 bg-white dark:bg-gray-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/40 hover:border-blue-400 dark:hover:border-blue-500 shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {suggestion}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
             {loading && (
               <div className="flex items-start gap-3 justify-start">
                 <Bot className="w-8 h-8 text-blue-500 flex-shrink-0 animate-pintar-think" />
@@ -586,7 +653,7 @@ const AsistenGuruPage = () => {
             rows={1}
           />
           <button
-            onClick={handleSendMessage}
+            onClick={() => handleSendMessage()}
             disabled={loading || loadingHistory || (!input.trim() && !selectedImage)}
             className="p-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:bg-gray-400 flex items-center justify-center transition-colors"
           >

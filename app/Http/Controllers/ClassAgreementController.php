@@ -9,13 +9,8 @@ class ClassAgreementController extends Controller
 {
     public function show($classId)
     {
-        $query = ClassAgreement::where('class_id', $classId);
-        
-        if (!auth()->user()->isAdmin()) {
-            $query->where('user_id', auth()->id());
-        }
-
-        $agreement = $query->first();
+        $userId = auth()->user()->isAdmin() ? null : auth()->id();
+        $agreement = ClassAgreement::resolveForClass($classId, $userId);
 
         if (!$agreement) {
             // Return default values if not found, or 404?

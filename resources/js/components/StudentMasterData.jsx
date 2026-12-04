@@ -8,13 +8,15 @@ import StyledInput from './StyledInput';
 import StyledButton from './StyledButton';
 import StyledSelect from './StyledSelect';
 import StyledTable from './StyledTable';
-import { Plus, Upload, Download, Edit, Trash2, Sparkles, Image as ImageIcon, FileArchive, CheckCircle2, AlertCircle, Loader2, X, Smartphone, Printer } from 'lucide-react';
+import { Plus, Upload, Download, Edit, Trash2, Sparkles, Image as ImageIcon, FileArchive, CheckCircle2, AlertCircle, Loader2, X, Smartphone, Printer, Search } from 'lucide-react';
 import Modal from './Modal';
 import StudentEditor from './StudentEditor';
 import PrintStudentCardModal from './PrintStudentCardModal';
 import PromoteClassModal from './PromoteClassModal';
 import PromoteBatchModal from './PromoteBatchModal';
 import { useSettings } from '../utils/SettingsContext';
+
+const STUDENTS_PER_PAGE = 25;
 
 export default function StudentMasterData() {
   const [students, setStudents] = useState([]);
@@ -41,6 +43,13 @@ export default function StudentMasterData() {
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [isPromoteModalOpen, setIsPromoteModalOpen] = useState(false);
   const [isBatchPromoteModalOpen, setIsBatchPromoteModalOpen] = useState(false);
+  const [promoteStudents, setPromoteStudents] = useState([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
+  const [totalStudents, setTotalStudents] = useState(0);
+  const [lastStudentCode, setLastStudentCode] = useState('-');
+  const [searchInput, setSearchInput] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const { userProfile } = useSettings();
   
   // Photo ZIP Upload States
@@ -93,38 +102,57 @@ export default function StudentMasterData() {
     }
   };
 
+  const normalizeStudents = useCallback((list) => {
+    const mapped = (Array.isArray(list) ? list : []).map(s => ({
+      ...s,
+      rombel: s.class ? s.class.rombel : ''
+    }));
+
+    // Sort by rombel then absen (numeric)
+    mapped.sort((a, b) => {
+      const rA = (a.rombel || '').localeCompare(b.rombel || '');
+      if (rA !== 0) return rA;
+      const absenA = parseInt(a.absen) || 0;
+      const absenB = parseInt(b.absen) || 0;
+      if (absenA !== absenB) return absenA - absenB;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+
+    return mapped;
+  }, []);
+
   const getStudents = useCallback(async () => {
     setLoading(true);
     try {
       const [studentRes, userRes] = await Promise.all([
-        api.get('/students'),
+        api.get('/students', {
+          params: {
+            paginate: 1,
+            page: currentPage,
+            per_page: STUDENTS_PER_PAGE,
+            rombel: selectedRombelFilter || undefined,
+            search: searchTerm || undefined,
+          }
+        }),
         api.get('/me')
       ]);
-      let data = studentRes.data.data || studentRes.data || [];
+      const payload = studentRes.data || {};
       const userData = userRes.data;
       setUser(userData);
 
-      // Map backend response 'class' relation to 'rombel' field for frontend compatibility
-      data = data.map(s => ({
-        ...s,
-        rombel: s.class ? s.class.rombel : ''
-      }));
-
-      if (selectedRombelFilter) {
-        data = data.filter(s => s.rombel === selectedRombelFilter);
-      }
-
-      // Sort by rombel then absen (numeric)
-      data.sort((a, b) => {
-        const rA = (a.rombel || '').localeCompare(b.rombel || '');
-        if (rA !== 0) return rA;
-        const absenA = parseInt(a.absen) || 0;
-        const absenB = parseInt(b.absen) || 0;
-        if (absenA !== absenB) return absenA - absenB;
-        return (a.name || '').localeCompare(b.name || '');
-      });
+      const data = normalizeStudents(payload.data);
+      const lastPageValue = payload.last_page || 1;
 
       setStudents(data);
+      setTotalStudents(typeof payload.total === 'number' ? payload.total : data.length);
+      setLastPage(lastPageValue);
+      setLastStudentCode(payload.meta?.last_student_code || '-');
+
+      // Halaman aktif bisa melewati batas setelah data/filter berubah.
+      if (currentPage > lastPageValue) {
+        setCurrentPage(lastPageValue);
+      }
+
       // Reset selected students when filter changes
       setSelectedStudentsForPrint([]);
     } catch (error) {
@@ -133,7 +161,21 @@ export default function StudentMasterData() {
     } finally {
       setLoading(false);
     }
-  }, [selectedRombelFilter]);
+  }, [currentPage, selectedRombelFilter, searchTerm, normalizeStudents]);
+
+  // Semua siswa sesuai filter aktif. Dipakai hanya untuk aksi yang memang butuh
+  // daftar penuh (ekspor CSV, pilih semua untuk cetak, kenaikan kelas).
+  const fetchAllFilteredStudents = useCallback(async () => {
+    const res = await api.get('/students', {
+      params: {
+        all: 1,
+        rombel: selectedRombelFilter || undefined,
+        search: searchTerm || undefined,
+      }
+    });
+
+    return normalizeStudents(res.data.data || res.data);
+  }, [selectedRombelFilter, searchTerm, normalizeStudents]);
 
   const getClasses = useCallback(async () => {
     try {
@@ -156,26 +198,39 @@ export default function StudentMasterData() {
     getStudents();
   }, [getClasses, getStudents]);
 
-  // Handle automatic generation of attendance number (Absen) when class changes
+  // Pencarian server-side dengan jeda agar tidak memanggil API setiap ketikan.
   useEffect(() => {
-    if (newClassId && students.length > 0) {
-      // Find students in the selected class
-      const classStudents = students.filter(s => s.class_id == newClassId);
-      if (classStudents.length > 0) {
-        // Find max absen
-        const maxAbsen = Math.max(...classStudents.map(s => parseInt(s.absen) || 0));
-        setNewAbsen(String(maxAbsen + 1));
-      } else {
-        // First student in class
-        setNewAbsen('1');
-      }
-    }
-  }, [newClassId, students]);
+    const timer = setTimeout(() => {
+      setCurrentPage(1);
+      setSearchTerm(searchInput.trim());
+    }, 300);
 
-  // Derived: Find the last student code used in the system
-  const lastStudentCode = students.length > 0 
-    ? [...students].sort((a, b) => (b.id || 0) - (a.id || 0))[0]?.code 
-    : '-';
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // Handle automatic generation of attendance number (Absen) when class changes.
+  // Diambil per kelas agar tetap akurat meski tabel siswa sudah dipaginasi.
+  useEffect(() => {
+    if (!newClassId) return;
+
+    let cancelled = false;
+
+    api.get('/students', { params: { class_id: newClassId, all: 1 } })
+      .then(res => {
+        if (cancelled) return;
+
+        const classStudents = res.data.data || res.data || [];
+        const maxAbsen = classStudents.reduce((max, s) => Math.max(max, parseInt(s.absen) || 0), 0);
+        setNewAbsen(String(maxAbsen + 1));
+      })
+      .catch(error => {
+        if (cancelled) return;
+        console.error("Error getting class students: ", error);
+        setNewAbsen('1');
+      });
+
+    return () => { cancelled = true; };
+  }, [newClassId]);
 
   const addStudent = async () => {
     if (!newStudentName || !newGender || !newClassId) {
@@ -443,29 +498,36 @@ export default function StudentMasterData() {
     document.body.removeChild(link);
   };
 
-  const downloadCSV = () => {
-    const headers = ['No.Absen','NIS','NISN','Nama','Jenis Kelamin','Tempat Lahir','Tanggal Lahir','Alamat','Rombel'];
-    const rows = students.map(s => [
-      s.absen || '',
-      s.nis || '',
-      s.nisn || '',
-      `"${(s.name||'').replace(/"/g,'""')}"`,
-      s.gender || '',
-      `"${(s.birth_place||'').replace(/"/g,'""')}"`,
-      s.birth_date || '',
-      `"${(s.address||'').replace(/"/g,'""')}"`,
-      s.rombel || ''
-    ]);
-    const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `data_siswa_${new Date().toISOString().slice(0,10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const downloadCSV = async () => {
+    try {
+      const allStudents = await fetchAllFilteredStudents();
+
+      const headers = ['No.Absen','NIS','NISN','Nama','Jenis Kelamin','Tempat Lahir','Tanggal Lahir','Alamat','Rombel'];
+      const rows = allStudents.map(s => [
+        s.absen || '',
+        s.nis || '',
+        s.nisn || '',
+        `"${(s.name||'').replace(/"/g,'""')}"`,
+        s.gender || '',
+        `"${(s.birth_place||'').replace(/"/g,'""')}"`,
+        s.birth_date || '',
+        `"${(s.address||'').replace(/"/g,'""')}"`,
+        s.rombel || ''
+      ]);
+      const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `data_siswa_${new Date().toISOString().slice(0,10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error("Error exporting students: ", error);
+      toast.error('Gagal mengekspor data siswa.');
+    }
   };
 
   const formatDisplayDate = (dateString) => {
@@ -489,11 +551,35 @@ export default function StudentMasterData() {
     );
   };
 
-  const toggleAllSelection = () => {
-    if (selectedStudentsForPrint.length === students.length) {
+  const toggleAllSelection = async () => {
+    if (totalStudents > 0 && selectedStudentsForPrint.length >= totalStudents) {
       setSelectedStudentsForPrint([]);
-    } else {
-      setSelectedStudentsForPrint([...students]);
+      return;
+    }
+
+    try {
+      // Pilih semua siswa sesuai filter aktif, bukan hanya halaman yang tampil.
+      const allStudents = await fetchAllFilteredStudents();
+      setSelectedStudentsForPrint(allStudents);
+    } catch (error) {
+      console.error("Error selecting students: ", error);
+      toast.error('Gagal memilih semua siswa.');
+    }
+  };
+
+  const openPromoteModal = async (mode) => {
+    try {
+      const allStudents = await fetchAllFilteredStudents();
+      setPromoteStudents(allStudents);
+
+      if (mode === 'manual') {
+        setIsPromoteModalOpen(true);
+      } else {
+        setIsBatchPromoteModalOpen(true);
+      }
+    } catch (error) {
+      console.error("Error loading students for promotion: ", error);
+      toast.error('Gagal memuat data siswa.');
     }
   };
 
@@ -688,10 +774,10 @@ export default function StudentMasterData() {
           <h3 className="text-lg font-bold text-text-light dark:text-text-dark">
             {isAdmin ? 'Daftar Semua Siswa' : 'Siswa di Mata Pelajaran Anda'}
           </h3>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {isAdmin && (
               <button 
-                onClick={() => setIsPromoteModalOpen(true)}
+                onClick={() => openPromoteModal('manual')}
                 className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-lg shadow-blue-600/30 transition-all"
               >
                 🚀 Kenaikan Manual
@@ -699,7 +785,7 @@ export default function StudentMasterData() {
             )}
             {isAdmin && (
               <button 
-                onClick={() => setIsBatchPromoteModalOpen(true)}
+                onClick={() => openPromoteModal('batch')}
                 className="flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-lg shadow-purple-600/30 transition-all"
               >
                 🎨 Naik Kelas Acak Rata
@@ -719,16 +805,29 @@ export default function StudentMasterData() {
             >
               <Download size={16} /> CSV
             </button>
+            <div className="relative">
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Cari nama / NIS / NISN..."
+                className="w-56 pl-9 pr-3 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-xl focus:ring-2 focus:ring-primary/50 focus:border-primary outline-none transition-all dark:text-white placeholder-gray-400 text-sm"
+              />
+            </div>
             <span className="text-xs font-bold text-gray-400">Filter Rombel:</span>
             <StyledSelect
               className="!w-40"
               value={selectedRombelFilter}
-              onChange={(e) => setSelectedRombelFilter(e.target.value)}
+              onChange={(e) => {
+                setSelectedRombelFilter(e.target.value);
+                setCurrentPage(1);
+              }}
             >
               <option value="">Semua Rombel</option>
               {rombels.map(r => <option key={r} value={r}>{r}</option>)}
             </StyledSelect>
-            <span className="text-xs font-bold bg-purple-100 dark:bg-purple-900/30 text-purple-600 px-3 py-1 rounded-full">{students.length} Siswa</span>
+            <span className="text-xs font-bold bg-purple-100 dark:bg-purple-900/30 text-purple-600 px-3 py-1 rounded-full">{totalStudents} Siswa</span>
           </div>
         </div>
 
@@ -737,6 +836,7 @@ export default function StudentMasterData() {
             <p className="text-text-muted-light dark:text-text-muted-dark font-medium italic">Tidak ada data siswa yang tersedia.</p>
           </div>
         ) : (
+          <>
           <StyledTable headers={[
             { 
               label: (
@@ -744,7 +844,7 @@ export default function StudentMasterData() {
                   <input 
                     type="checkbox" 
                     className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 bg-gray-100 border-gray-300 dark:bg-gray-700 dark:border-gray-600 cursor-pointer" 
-                    checked={students.length > 0 && selectedStudentsForPrint.length === students.length}
+                    checked={totalStudents > 0 && selectedStudentsForPrint.length >= totalStudents}
                     onChange={toggleAllSelection}
                   />
                 </div>
@@ -800,6 +900,30 @@ export default function StudentMasterData() {
               </tr>
             ))}
           </StyledTable>
+          {lastPage > 1 && (
+            <div className="mt-4 flex items-center justify-between gap-4 bg-white dark:bg-gray-800 p-3 rounded-2xl border border-gray-100 dark:border-gray-700/50">
+              <StyledButton
+                size="sm"
+                variant="outline"
+                disabled={currentPage === 1}
+                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+              >
+                Sebelumnya
+              </StyledButton>
+              <span className="text-xs font-bold text-gray-500 dark:text-gray-400">
+                Halaman {currentPage} dari {lastPage} · {totalStudents} siswa
+              </span>
+              <StyledButton
+                size="sm"
+                variant="outline"
+                disabled={currentPage === lastPage}
+                onClick={() => setCurrentPage(prev => Math.min(lastPage, prev + 1))}
+              >
+                Berikutnya
+              </StyledButton>
+            </div>
+          )}
+          </>
         )}
       </div>
 
@@ -855,7 +979,7 @@ export default function StudentMasterData() {
           isOpen={isPromoteModalOpen}
           onClose={() => setIsPromoteModalOpen(false)}
           classes={classes}
-          students={students}
+          students={promoteStudents}
           onSuccess={getStudents}
         />
       )}
@@ -864,7 +988,7 @@ export default function StudentMasterData() {
           isOpen={isBatchPromoteModalOpen}
           onClose={() => setIsBatchPromoteModalOpen(false)}
           classes={classes}
-          students={students}
+          students={promoteStudents}
           onSuccess={getStudents}
         />
       )}

@@ -47,20 +47,13 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import html2canvas from 'html2canvas';
 import { useSettings } from '../utils/SettingsContext';
+import { getAttitudePredicate } from '../utils/attitude';
 import { generateStudentIndividualRecapPDF } from '../utils/pdfGenerator';
 import { generateStudentNarrative, generateParentMessage, stripNarrativePreamble } from '../utils/gemini';
 import { runEarlyWarningAnalysis } from '../utils/analysis';
 
 // Set global locale for moment
 moment.locale('id');
-
-// Helper function for attitude predicate
-const getAttitudePredicate = (score) => {
-    if (score >= 91) return 'Sangat Baik';
-    if (score >= 81) return 'Baik';
-    if (score >= 71) return 'Cukup';
-    return 'Kurang';
-};
 
 const RekapIndividuPage = () => {
     const location = useLocation();
@@ -479,10 +472,14 @@ const RekapIndividuPage = () => {
             ? (gradesData.by_subject || []).filter(g => g.subject_name === selectedSubject)
             : (gradesData.by_subject || []);
 
+        const overallAttitude = gradesData.by_subject?.length > 0
+            ? Math.round(gradesData.by_subject.reduce((sum, g) => sum + g.nilai_sikap, 0) / gradesData.by_subject.length)
+            : Math.max(0, 100 - (gradesData.infraction_summary?.total_points || 0));
+
         setStats({
             academicAvg: scopedSubjects.length > 0 ? (scopedSubjects.reduce((sum, g) => sum + g.nilai_akademik, 0) / scopedSubjects.length).toFixed(2) : 0,
-            attitudeScore: gradesData.by_subject?.length > 0 ? Math.round(gradesData.by_subject.reduce((sum, g) => sum + g.nilai_sikap, 0) / gradesData.by_subject.length) : (100 - (gradesData.infraction_summary?.total_points || 0)),
-            attitudePredicate: getAttitudePredicate(gradesData.by_subject?.length > 0 ? Math.round(gradesData.by_subject.reduce((sum, g) => sum + g.nilai_sikap, 0) / gradesData.by_subject.length) : (100 - (gradesData.infraction_summary?.total_points || 0))),
+            attitudeScore: overallAttitude,
+            attitudePredicate: getAttitudePredicate(overallAttitude),
             totalInfractionPoints: gradesData.infraction_summary?.total_points || 0,
             attendance: {
                 Hadir: gradesData.attendance_summary?.hadir || 0,
@@ -591,7 +588,7 @@ const RekapIndividuPage = () => {
     };
 
     const handleGenerateNarrative = useCallback(async (isAutoSave = false) => {
-        if (!selectedStudentId) return;
+        if (!selectedStudentId || !selectedStudent || selectedStudent.id !== selectedStudentId) return;
         setIsGenerating(true);
         try {
             const result = await generateStudentNarrative({
@@ -627,7 +624,7 @@ const RekapIndividuPage = () => {
     }, [isLoading, selectedStudentId, narrativeNote, isGenerating, stats, handleGenerateNarrative]);
 
     const handleGenerateParentMessage = async () => {
-        if (!selectedStudentId || !narrativeNote) return;
+        if (!selectedStudentId || !narrativeNote || !selectedStudent || selectedStudent.id !== selectedStudentId) return;
         setIsGeneratingMessage(true);
         setParentMessage(''); // Clear previous message
         try {

@@ -145,6 +145,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('/grades/batch', [App\Http\Controllers\GradeController::class, 'destroyBatch']);
     Route::get('/grades/materials', [App\Http\Controllers\GradeController::class, 'getMaterials']);
     Route::get('/grades/summary/{student_id}', [App\Http\Controllers\GradeController::class, 'getSummary']);
+    Route::get('/grades/class-summary', [App\Http\Controllers\GradeController::class, 'getClassSummary']);
     Route::apiResource('grades', App\Http\Controllers\GradeController::class);
 Route::apiResource('kktp-assessments', App\Http\Controllers\KktpAssessmentController::class);
 Route::apiResource('ulangan-harian', App\Http\Controllers\UlanganHarianController::class);
@@ -186,7 +187,7 @@ Route::apiResource('teaching-programs', App\Http\Controllers\TeachingProgramCont
 
         Route::post('/analyze-student', [GeminiController::class, 'analyzeStudent']);
         Route::post('/analyze-class', [App\Http\Controllers\AiFeaturesController::class, 'analyzeClass']);
-        Route::post('/chat', [GeminiController::class, 'chat']);
+        Route::post('/chat', [\App\Http\Controllers\AiFeaturesController::class, 'chat']);
     });
 
     // ──────────────────────────────────────────────────────────────────────────
