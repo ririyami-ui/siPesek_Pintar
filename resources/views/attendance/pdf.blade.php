@@ -26,7 +26,9 @@
         .day-col { font-size: 6.5pt; }
         .month-block { page-break-before: always; }
         .signature { width: 100%; margin-top: 24px; page-break-inside: avoid; }
-        .signature td { border: none; text-align: center; vertical-align: top; padding-top: 6px; }
+        .signature td { border: none; vertical-align: top; padding-top: 6px; }
+        .signature td.left { text-align: left; }
+        .signature td.right { text-align: right; }
         .signature .name { font-weight: bold; text-decoration: underline; margin-top: 46px; }
         .total-row td { font-weight: bold; background: #f2f2f2; }
     </style>
@@ -194,13 +196,13 @@
 
     <table class="signature">
         <tr>
-            <td style="width: 50%;">
+            <td class="left" style="width: 50%;">
                 <div>Mengetahui,</div>
                 <div>Kepala Sekolah</div>
                 <div class="name">{{ $principalName ?: '.................................' }}</div>
                 <div>{{ $principalNip ? 'NIP. ' . $principalNip : 'NIP. ............................' }}</div>
             </td>
-            <td style="width: 50%;">
+            <td class="right" style="width: 50%;">
                 <div>{{ $city }}, {{ \Carbon\Carbon::now()->locale('id')->translatedFormat('d F Y') }}</div>
                 <div>Wali Kelas {{ $class->rombel }}</div>
                 <div class="name">{{ $waliName }}</div>
