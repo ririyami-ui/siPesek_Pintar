@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Buku Panduan Penggunaan - Sekolah Pintar</title>
+<style>
+body { font-family: Calibri, Arial, sans-serif; font-size: 11pt; line-height: 1.5; margin: 40px; color: #222; }
+h1 { font-size: 20pt; color: #1a4f8a; } h2 { font-size: 16pt; color: #1a4f8a; border-bottom: 1px solid #ccc; }
+h3 { font-size: 13pt; color: #1a4f8a; } h4 { font-size: 11pt; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+th, td { border: 1px solid #999; padding: 6px 8px; vertical-align: top; }
+th { background: #eef4fb; }
+code { background: #f5f5f5; padding: 1px 4px; }
+pre { background: #f5f5f5; padding: 10px; border: 1px solid #ddd; white-space: pre-wrap; }
+blockquote { border-left: 4px solid #1a4f8a; margin: 8px 0; padding: 8px 12px; background:#f7f9fc; }
+.shot { border: 2px dashed #999; background: #fafafa; padding: 14px; margin: 10px 0; color: #555; }
+.shot .cap { font-weight: bold; color: #333; }
+.shot .path { font-size: 9pt; color: #777; }
+hr { border: none; border-top: 1px solid #ccc; margin: 16px 0; }
+</style>
+</head>
+<body>
+<h1>Buku Panduan Penggunaan Aplikasi Sekolah Pintar</h1>
+
+<blockquote>Dokumen ini adalah panduan penggunaan aplikasi <strong>Sekolah Pintar (Smart School)</strong>.  </blockquote>
+<blockquote>Tempat penempatan tangkapan layar (screenshot) ditandai dengan blok <strong>[SCREENSHOT]</strong>. Simpan file gambar pada folder <code>docs/images/manual/</code> lalu sesuaikan nama filenya.</blockquote>
+
+<hr>
+
+<h2>Daftar Isi</h2>
+
+<p>1. <a href="#1-panduan-instalasi">Panduan Instalasi</a></p>
+<ul>
+<li>1.1 <a href="#11-kebutuhan-sistem">Kebutuhan Sistem</a></li>
+<li>1.2 <a href="#12-instalasi-di-server--lokal-laravel--vite">Instalasi di Server / Lokal (Laravel + Vite)</a></li>
+<li>1.3 <a href="#13-konfigurasi-environment-env">Konfigurasi Environment (.env)</a></li>
+<li>1.4 <a href="#14-migrasi-database--storage">Migrasi Database &amp; Storage</a></li>
+<li>1.5 <a href="#15-menjalankan-aplikasi-development">Menjalankan Aplikasi (Development)</a></li>
+<li>1.6 <a href="#16-build-produksi">Build Produksi</a></li>
+<li>1.7 <a href="#17-pembaruan-aplikasi-deploy-update">Pembaruan Aplikasi (Deploy Update)</a></li>
+</ul>
+<p>2. <a href="#2-tahap-awal-penggunaan">Tahap Awal Penggunaan</a></p>
+<ul>
+<li>2.1 <a href="#21-login-ke-aplikasi">Login ke Aplikasi</a></li>
+<li>2.2 <a href="#22-peran-pengguna-role">Peran Pengguna (Role)</a></li>
+<li>2.3 <a href="#23-pengaturan-awal-oleh-admin">Pengaturan Awal oleh Admin</a></li>
+<li>2.4 <a href="#24-pengaturan-profil-sekolah--pengguna">Pengaturan Profil Sekolah &amp; Pengguna</a></li>
+<li>2.5 <a href="#25-instalasi-pwa-aplikasi-di-hpdesktop">Instalasi PWA (Aplikasi di HP/Desktop)</a></li>
+</ul>
+<p>3. <a href="#3-panduan-fitur-aplikasi-keseluruhan">Panduan Fitur Aplikasi (Keseluruhan)</a></p>
+<ul>
+<li>3.1 <a href="#31-dashboard">Dashboard</a></li>
+<li>3.2 <a href="#32-modul-perencanaan">Modul Perencanaan</a></li>
+<li>3.3 <a href="#33-modul-akademik">Modul Akademik</a></li>
+<li>3.4 <a href="#34-modul-kedisiplinan">Modul Kedisiplinan</a></li>
+<li>3.5 <a href="#35-modul-analisis--rekap">Modul Analisis &amp; Rekap</a></li>
+<li>3.6 <a href="#36-modul-perwalian-wali-kelas">Modul Perwalian (Wali Kelas)</a></li>
+<li>3.7 <a href="#37-master-data--data-saya">Master Data / Data Saya</a></li>
+<li>3.8 <a href="#38-portal-perpustakaan">Portal Perpustakaan</a></li>
+<li>3.9 <a href="#39-portal-siswa">Portal Siswa</a></li>
+<li>3.10 <a href="#310-portal-orang-tua">Portal Orang Tua</a></li>
+<li>3.11 <a href="#311-pengumuman-notifikasi-dan-pwa">Pengumuman, Notifikasi, dan PWA</a></li>
+</ul>
+<p>4. <a href="#4-panduan-cetak--ekspor-pdf--excel">Panduan Cetak / Ekspor PDF &amp; Excel</a></p>
+<p>5. <a href="#5-troubleshooting-masalah-umum">Troubleshooting (Masalah Umum)</a></p>
+<p>6. <a href="#6-catatan-teknis-singkat">Catatan Teknis Singkat</a></p>
+
+<hr>
+
+<h2>1. Panduan Instalasi</h2>
+
+<h3>1.1 Kebutuhan Sistem</h3>
+
+<p>Pastikan server/komputer memenuhi kebutuhan berikut:</p>
+
+<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;width:100%;margin:8px 0;">
+<thead><tr><th>Komponen</th><th>Kebutuhan</th></tr></thead><tbody>
+<tr><td>PHP</td><td>PHP 8.3+ (sesuai <code>composer.json</code>)</td></tr>
+<tr><td>Composer</td><td>Composer 2.x</td></tr>
+<tr><td>Node.js</td><td>Node.js 18+ (disarankan LTS)</td></tr>
+<tr><td>NPM</td><td>NPM 9+</td></tr>
+<tr><td>Database</td><td>MySQL/MariaDB (atau database yang didukung Laravel)</td></tr>
+<tr><td>Web Server</td><td>Apache/Nginx (produksi) atau <code>php artisan serve</code> (lokal)</td></tr>
+<tr><td>Ekstensi PHP umum</td><td><code>mbstring</code>, <code>openssl</code>, <code>pdo</code>, <code>pdo_mysql</code>, <code>fileinfo</code>, <code>gd</code>/<code>imagick</code> (sesuai kebutuhan), <code>zip</code></td></tr>
+</tbody></table>
+
+<blockquote><strong>[SCREENSHOT: Halaman cek versi PHP/Composer/Node di terminal]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Cek versi lingkungan</span><br><span class="path">File: images/manual/01-cek-versi-lingkungan.png</span></div></code></blockquote>
+
+<h3>1.2 Instalasi di Server / Lokal (Laravel + Vite)</h3>
+
+<p>1. <strong>Salin source code</strong> aplikasi ke folder server.</p>
+<p>2. Buka terminal di folder proyek (root proyek: folder yang berisi <code>artisan</code>, <code>composer.json</code>, <code>package.json</code>).</p>
+<p>3. <strong>Install dependensi PHP</strong>:</p>
+<p>   ```bash</p>
+<p>   composer install</p>
+<p>   ```</p>
+<p>4. <strong>Install dependensi frontend</strong>:</p>
+<p>   ```bash</p>
+<p>   npm install</p>
+<p>   ```</p>
+<p>5. <strong>Siapkan file environment</strong>:</p>
+<ul>
+<li>Jika ada <code>.env.example</code>: salin menjadi <code>.env</code>.</li>
+<li>Jika belum ada: buat file <code>.env</code> sesuai konfigurasi Laravel standar dan sesuaikan nilai-nilainya.</li>
+</ul>
+<p>   ```bash</p>
+<p>   copy .env.example .env</p>
+<p>   ```</p>
+<p>   <em>(Linux/Mac: <code>cp .env.example .env</code>)</em></p>
+
+<p>6. <strong>Generate application key</strong>:</p>
+<p>   ```bash</p>
+<p>   php artisan key:generate</p>
+<p>   ```</p>
+
+<blockquote><strong>[SCREENSHOT: Proses composer install / npm install berhasil]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Instalasi dependensi</span><br><span class="path">File: images/manual/02-instalasi-dependensi.png</span></div></code></blockquote>
+
+<h3>1.3 Konfigurasi Environment (.env)</h3>
+
+<p>Atur nilai penting pada <code>.env</code>:</p>
+
+<pre><code>
+APP_NAME=&quot;Sekolah Pintar&quot;
+APP_ENV=local
+APP_DEBUG=true
+APP_URL=http://localhost:8000
+
+# Lokasi/kota untuk tanda tangan dokumen PDF
+APP_CITY=&quot;NamaKota&quot;
+
+APP_LOCALE=id
+
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=nama_database
+DB_USERNAME=user_database
+DB_PASSWORD=password_database
+</code></pre>
+
+<p>Catatan:</p>
+<ul>
+<li><code>APP_CITY</code> dipakai sebagai kota pada tanda tangan PDF (contoh: rekap absensi).</li>
+<li><code>APP_URL</code> sesuaikan dengan alamat domain/server.</li>
+<li>Untuk produksi: set <code>APP_ENV=production</code> dan <code>APP_DEBUG=false</code>.</li>
+</ul>
+
+<blockquote><strong>[SCREENSHOT: Contoh konfigurasi .env]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Konfigurasi env</span><br><span class="path">File: images/manual/03-konfigurasi-env.png</span></div></code></blockquote>
+
+<h3>1.4 Migrasi Database &amp; Storage</h3>
+
+<p>1. Buat database kosong sesuai nama di <code>.env</code>.</p>
+<p>2. Jalankan migrasi:</p>
+<p>   ```bash</p>
+<p>   php artisan migrate</p>
+<p>   ```</p>
+<p>3. (Jika tersedia seeder dan dibutuhkan data awal) jalankan seeder sesuai kebutuhan:</p>
+<p>   ```bash</p>
+<p>   php artisan db:seed</p>
+<p>   ```</p>
+<p>4. Buat symbolic link storage (untuk file upload/logo/foto):</p>
+<p>   ```bash</p>
+<p>   php artisan storage:link</p>
+<p>   ```</p>
+
+<blockquote><strong>[SCREENSHOT: Hasil migrate berhasil]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Migrasi database</span><br><span class="path">File: images/manual/04-migrasi-database.png</span></div></code></blockquote>
+
+<h3>1.5 Menjalankan Aplikasi (Development)</h3>
+
+<p>Jalankan backend dan frontend (dua terminal):</p>
+
+<p><strong>Terminal 1 — Laravel:</strong></p>
+<pre><code>
+php artisan serve
+</code></pre>
+
+<p><strong>Terminal 2 — Vite (frontend):</strong></p>
+<pre><code>
+npm run dev
+</code></pre>
+
+<p>Buka browser ke alamat yang ditampilkan (umumnya <code>http://127.0.0.1:8000</code>).</p>
+
+<blockquote><strong>[SCREENSHOT: Tampilan terminal menjalankan artisan serve dan npm run dev]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Menjalankan aplikasi dev</span><br><span class="path">File: images/manual/05-run-dev.png</span></div></code></blockquote>
+
+<h3>1.6 Build Produksi</h3>
+
+<p>1. Build asset frontend:</p>
+<p>   ```bash</p>
+<p>   npm run build</p>
+<p>   ```</p>
+<p>2. Pastikan folder <code>public/build/</code> terisi hasil build.</p>
+<p>3. Optimasi Laravel (disarankan di produksi):</p>
+<p>   ```bash</p>
+<p>   php artisan config:cache</p>
+<p>   php artisan route:cache</p>
+<p>   php artisan view:cache</p>
+<p>   ```</p>
+<p>4. Pastikan web server mengarah ke folder <code>public/</code>.</p>
+
+<blockquote><strong>[SCREENSHOT: Hasil npm run build berhasil]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Build produksi</span><br><span class="path">File: images/manual/06-build-produksi.png</span></div></code></blockquote>
+
+<h3>1.7 Pembaruan Aplikasi (Deploy Update)</h3>
+
+<p>Saat ada update kode:</p>
+
+<p>1. Upload/ambil kode terbaru.</p>
+<p>2. Jalankan (jika ada perubahan dependensi):</p>
+<p>   ```bash</p>
+<p>   composer install</p>
+<p>   npm install</p>
+<p>   ```</p>
+<p>3. Jalankan migrasi jika ada perubahan database:</p>
+<p>   ```bash</p>
+<p>   php artisan migrate</p>
+<p>   ```</p>
+<p>4. Build frontend:</p>
+<p>   ```bash</p>
+<p>   npm run build</p>
+<p>   ```</p>
+<p>5. Upload seluruh isi <code>public/build/</code> ke server (jika build dilakukan lokal).</p>
+<p>6. Bersihkan cache Laravel setelah update:</p>
+<p>   ```bash</p>
+<p>   php artisan optimize:clear</p>
+<p>   php artisan config:cache</p>
+<p>   ```</p>
+<p>7. Lakukan hard refresh browser (<code>Ctrl+F5</code>) agar asset terbaru termuat.</p>
+
+<blockquote><strong>[SCREENSHOT: Checklist deploy update]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Deploy update</span><br><span class="path">File: images/manual/07-deploy-update.png</span></div></code></blockquote>
+
+<hr>
+
+<h2>2. Tahap Awal Penggunaan</h2>
+
+<h3>2.1 Login ke Aplikasi</h3>
+
+<p>1. Buka alamat aplikasi di browser.</p>
+<p>2. Masukkan akun (email/username sesuai konfigurasi sistem) dan password.</p>
+<p>3. Klik <strong>Masuk/Login</strong>.</p>
+<p>4. Setelah login, pengguna akan diarahkan ke halaman sesuai perannya (role).</p>
+
+<blockquote><strong>[SCREENSHOT: Halaman Login]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Halaman login</span><br><span class="path">File: images/manual/08-login.png</span></div></code></blockquote>
+
+<h3>2.2 Peran Pengguna (Role)</h3>
+
+<p>Aplikasi memiliki beberapa peran dengan tampilan/menu yang berbeda:</p>
+
+<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;width:100%;margin:8px 0;">
+<thead><tr><th>Role</th><th>Keterangan</th><th>Arah Halaman Awal</th></tr></thead><tbody>
+<tr><td><strong>Admin / Adminer</strong></td><td>Pengelola sistem, master data, monitoring, pengaturan sekolah</td><td>Dashboard utama (<code>/</code>)</td></tr>
+<tr><td><strong>Guru</strong></td><td>Guru mapel; dapat juga menjadi Wali Kelas jika ditugaskan</td><td>Dashboard guru (<code>/</code>)</td></tr>
+<tr><td><strong>Pustakawan (Librarian)</strong></td><td>Pengelola perpustakaan</td><td>Portal perpustakaan (<code>/library/dashboard</code>)</td></tr>
+<tr><td><strong>Siswa</strong></td><td>Melihat jadwal, kehadiran, nilai, tugas, pelanggaran, perpustakaan, laporan</td><td>Portal siswa (<code>/siswa</code>)</td></tr>
+<tr><td><strong>Orang Tua</strong></td><td>Melihat data anak (jadwal, kehadiran, nilai, tugas, pelanggaran, laporan)</td><td>Portal orang tua (<code>/orangtua</code>)</td></tr>
+</tbody></table>
+
+<blockquote><strong>[SCREENSHOT: Contoh dashboard berdasarkan role]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Dashboard per role</span><br><span class="path">File: images/manual/09-dashboard-role.png</span></div></code></blockquote>
+
+<h3>2.3 Pengaturan Awal oleh Admin</h3>
+
+<p>Urutan pengaturan awal yang disarankan:</p>
+
+<p>1. <strong>Login sebagai Admin</strong>.</p>
+<p>2. Buka <strong>Master Data</strong>.</p>
+<p>3. Lengkapi data dasar secara berurutan:</p>
+<ul>
+<li>Data sekolah/profil sekolah (nama sekolah, kepala sekolah, NIP, alamat, logo, tahun ajaran, semester aktif, dll.).</li>
+<li>Data kelas/rombel.</li>
+<li>Data mata pelajaran.</li>
+<li>Data guru (termasuk akun guru).</li>
+<li>Data siswa.</li>
+<li>Penugasan guru mengajar (guru–mapel–kelas).</li>
+<li>Jadwal pelajaran.</li>
+</ul>
+<p>4. Pastikan <strong>Tahun Ajaran</strong> dan <strong>Semester Aktif</strong> sudah benar.</p>
+<p>5. Jika ada wali kelas, tetapkan wali kelas pada rombel.</p>
+
+<blockquote><strong>[SCREENSHOT: Menu Master Data - tab data sekolah]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Master data sekolah</span><br><span class="path">File: images/manual/10-master-data-sekolah.png</span></div></code></blockquote>
+
+<blockquote><strong>[SCREENSHOT: Master Data - data kelas/siswa/guru]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Master data kelas siswa guru</span><br><span class="path">File: images/manual/11-master-data-kelas-siswa-guru.png</span></div></code></blockquote>
+
+<h3>2.4 Pengaturan Profil Sekolah &amp; Pengguna</h3>
+
+<ul>
+<li><strong>Profil Sekolah</strong> (umumnya dikelola admin): nama sekolah, NPSN/NSS, alamat, kepala sekolah, NIP, logo, semester aktif, tahun ajaran, hari sekolah.</li>
+<li><strong>Profil Pengguna</strong>: data akun/pengguna yang sedang login.</li>
+<li>Data profil sekolah dipakai pada kop/tanda tangan dokumen PDF.</li>
+</ul>
+
+<p>Langkah umum:</p>
+<p>1. Buka menu profil/pengaturan profil.</p>
+<p>2. Isi data yang diperlukan.</p>
+<p>3. Simpan perubahan.</p>
+
+<blockquote><strong>[SCREENSHOT: Form profil sekolah/pengguna]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Profil sekolah</span><br><span class="path">File: images/manual/12-profil-sekolah.png</span></div></code></blockquote>
+
+<h3>2.5 Instalasi PWA (Aplikasi di HP/Desktop)</h3>
+
+<p>Aplikasi mendukung PWA (Progressive Web App) sehingga bisa dipasang seperti aplikasi.</p>
+
+<p>1. Buka aplikasi di browser (Chrome/Edge/Android).</p>
+<p>2. Pada menu <strong>Tentang Aplikasi</strong> atau prompt instalasi, klik <strong>Install/Tambahkan ke Layar Utama</strong>.</p>
+<p>3. Ikuti instruksi browser.</p>
+<p>4. Setelah terpasang, aplikasi bisa dibuka dari ikon di layar utama.</p>
+
+<blockquote><strong>[SCREENSHOT: Tombol install PWA]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Install PWA</span><br><span class="path">File: images/manual/13-install-pwa.png</span></div></code></blockquote>
+
+<hr>
+
+<h2>3. Panduan Fitur Aplikasi (Keseluruhan)</h2>
+
+<h3>3.1 Dashboard</h3>
+
+<p><strong>Menu:</strong> <code>Dashboard</code> (<code>/</code>)</p>
+
+<p>Fungsi:</p>
+<ul>
+<li>Ringkasan informasi utama pengguna.</li>
+<li>Akses cepat ke fitur penting.</li>
+<li>Informasi/jadwal/kegiatan sesuai role.</li>
+</ul>
+
+<blockquote><strong>[SCREENSHOT: Dashboard utama]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Dashboard</span><br><span class="path">File: images/manual/14-dashboard.png</span></div></code></blockquote>
+
+<h3>3.2 Modul Perencanaan</h3>
+
+<h4>A. Jadwal Mengajar</h4>
+<p><strong>Menu:</strong> <code>Jadwal Mengajar</code> (<code>/jadwal</code>)  </p>
+<p>Digunakan untuk melihat/mengelola jadwal mengajar.</p>
+
+<blockquote><strong>[SCREENSHOT: Halaman Jadwal Mengajar]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Jadwal Mengajar</span><br><span class="path">File: images/manual/15-jadwal-mengajar.png</span></div></code></blockquote>
+
+<h4>B. Program Mengajar</h4>
+<p><strong>Menu:</strong> <code>Program Mengajar</code> (<code>/program-mengajar</code>)  </p>
+<p>Digunakan untuk menyusun/menampilkan program mengajar guru.</p>
+
+<blockquote><strong>[SCREENSHOT: Halaman Program Mengajar]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Program Mengajar</span><br><span class="path">File: images/manual/16-program-mengajar.png</span></div></code></blockquote>
+
+<h4>C. Penyusunan RPP</h4>
+<p><strong>Menu:</strong> <code>Penyusunan RPP</code> (<code>/rpp</code>)  </p>
+<p>Digunakan untuk menyusun RPP (termasuk dukungan generator/format sesuai sistem).</p>
+
+<blockquote><strong>[SCREENSHOT: Halaman Penyusunan RPP]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Penyusunan RPP</span><br><span class="path">File: images/manual/17-rpp.png</span></div></code></blockquote>
+
+<h4>D. Generator LKPD</h4>
+<p><strong>Menu:</strong> <code>Generator LKPD</code> (<code>/lkpd-generator</code>)  </p>
+<p>Membantu membuat LKPD.</p>
+
+<blockquote><strong>[SCREENSHOT: Generator LKPD]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Generator LKPD</span><br><span class="path">File: images/manual/18-lkpd.png</span></div></code></blockquote>
+
+<h4>E. Generator Bahan Ajar</h4>
+<p><strong>Menu:</strong> <code>Generator Bahan Ajar</code> (<code>/handout-generator</code>)  </p>
+<p>Membantu membuat bahan ajar/handout.</p>
+
+<blockquote><strong>[SCREENSHOT: Generator Bahan Ajar]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Generator Bahan Ajar</span><br><span class="path">File: images/manual/19-bahan-ajar.png</span></div></code></blockquote>
+
+<h4>F. Generator Soal</h4>
+<p><strong>Menu:</strong> <code>Generator Soal</code> (<code>/quiz-generator</code>)  </p>
+<p>Membantu membuat soal/quiz.</p>
+
+<blockquote><strong>[SCREENSHOT: Generator Soal]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Generator Soal</span><br><span class="path">File: images/manual/20-generator-soal.png</span></div></code></blockquote>
+
+<h4>G. Penugasan Siswa (Guru)</h4>
+<p><strong>Menu:</strong> <code>Penugasan Siswa</code> (<code>/penugasan</code>)  </p>
+<p>Digunakan guru untuk mengelola tugas siswa.</p>
+
+<blockquote><strong>[SCREENSHOT: Penugasan Siswa]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Penugasan Siswa</span><br><span class="path">File: images/manual/21-penugasan.png</span></div></code></blockquote>
+
+<h3>3.3 Modul Akademik</h3>
+
+<h4>A. Absensi Siswa (Guru)</h4>
+<p><strong>Menu:</strong> <code>Absensi Siswa</code> (<code>/absensi</code>)  </p>
+<p>Guru mencatat kehadiran siswa per sesi/mapel.</p>
+
+<p>Langkah umum:</p>
+<p>1. Pilih kelas/mapel/sesi/jam yang sesuai.</p>
+<p>2. Tandai status kehadiran siswa (Hadir, Sakit, Izin, Alpha).</p>
+<p>3. Simpan absensi.</p>
+
+<blockquote><strong>[SCREENSHOT: Halaman Absensi Siswa]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Absensi Siswa</span><br><span class="path">File: images/manual/22-absensi.png</span></div></code></blockquote>
+
+<h4>B. Monitoring Absensi (Admin)</h4>
+<p><strong>Menu:</strong> <code>Monitoring Absensi</code> (<code>/monitoring-absensi</code>)  </p>
+<p>Admin memantau absensi.</p>
+
+<blockquote><strong>[SCREENSHOT: Monitoring Absensi]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Monitoring Absensi</span><br><span class="path">File: images/manual/23-monitoring-absensi.png</span></div></code></blockquote>
+
+<h4>C. Absensi Terlewat</h4>
+<p><strong>Menu:</strong> <code>Absensi Terlewat</code> (<code>/absensi-terlewat</code>)  </p>
+<p>Menampilkan/menangani absensi yang belum terisi/terlewat.</p>
+
+<blockquote><strong>[SCREENSHOT: Absensi Terlewat]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Absensi Terlewat</span><br><span class="path">File: images/manual/24-absensi-terlewat.png</span></div></code></blockquote>
+
+<h4>D. Jurnal Mengajar</h4>
+<p><strong>Menu:</strong> <code>Jurnal Mengajar</code> (<code>/jurnal</code>)  </p>
+<p>Mencatat jurnal pembelajaran.</p>
+
+<blockquote><strong>[SCREENSHOT: Jurnal Mengajar]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Jurnal Mengajar</span><br><span class="path">File: images/manual/25-jurnal.png</span></div></code></blockquote>
+
+<h4>E. Input Nilai (Guru)</h4>
+<p><strong>Menu:</strong> <code>Input Nilai</code> (<code>/nilai</code>)  </p>
+<p>Guru menginput nilai siswa.</p>
+
+<blockquote><strong>[SCREENSHOT: Input Nilai]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Input Nilai</span><br><span class="path">File: images/manual/26-input-nilai.png</span></div></code></blockquote>
+
+<h4>F. Monitoring Nilai (Admin)</h4>
+<p><strong>Menu:</strong> <code>Monitoring Nilai</code> (<code>/monitoring-nilai</code>)  </p>
+<p>Admin memantau nilai.</p>
+
+<blockquote><strong>[SCREENSHOT: Monitoring Nilai]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Monitoring Nilai</span><br><span class="path">File: images/manual/27-monitoring-nilai.png</span></div></code></blockquote>
+
+<h4>G. Penilaian KKTP</h4>
+<p><strong>Menu:</strong> <code>Penilaian KKTP</code> (<code>/penilaian-kktp</code>)  </p>
+<p>Digunakan untuk penilaian berbasis KKTP.</p>
+
+<blockquote><strong>[SCREENSHOT: Penilaian KKTP]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Penilaian KKTP</span><br><span class="path">File: images/manual/28-penilaian-kktp.png</span></div></code></blockquote>
+
+<h4>H. Analisis Ulangan Harian</h4>
+<p><strong>Menu:</strong> <code>Analisis Ulangan Harian</code> (<code>/analisis-ulangan-harian</code>)  </p>
+<p>Analisis butir soal/hasil ulangan harian.</p>
+
+<blockquote><strong>[SCREENSHOT: Analisis Ulangan Harian]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Analisis Ulangan Harian</span><br><span class="path">File: images/manual/29-analisis-ulangan-harian.png</span></div></code></blockquote>
+
+<h3>3.4 Modul Kedisiplinan</h3>
+
+<h4>A. Catatan Pelanggaran</h4>
+<p><strong>Menu:</strong> <code>Catatan Pelanggaran</code> (<code>/pelanggaran</code>)  </p>
+<p>Mencatat pelanggaran siswa.</p>
+
+<blockquote><strong>[SCREENSHOT: Catatan Pelanggaran]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Catatan Pelanggaran</span><br><span class="path">File: images/manual/30-pelanggaran.png</span></div></code></blockquote>
+
+<h4>B. Leaderboard</h4>
+<p><strong>Menu:</strong> <code>Leaderboard</code> (<code>/leaderboard</code>)  </p>
+<p>Menampilkan peringkat/rekap terkait kedisiplinan/prestasi sesuai pengaturan aplikasi.</p>
+
+<blockquote><strong>[SCREENSHOT: Leaderboard]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Leaderboard</span><br><span class="path">File: images/manual/31-leaderboard.png</span></div></code></blockquote>
+
+<h3>3.5 Modul Analisis &amp; Rekap</h3>
+
+<h4>A. Rekapitulasi</h4>
+<p><strong>Menu:</strong> <code>Rekapitulasi</code> (<code>/rekapitulasi</code>)  </p>
+<p>Menampilkan rekap kehadiran, jurnal, nilai, dan pelanggaran (sesuai tab yang tersedia).</p>
+
+<p>Fitur umum:</p>
+<ul>
+<li>Filter kelas/mapel/periode.</li>
+<li>Tab rekap (mis. kehadiran, jurnal, nilai, pelanggaran).</li>
+<li>Ekspor/unduh laporan (Excel/PDF sesuai fitur).</li>
+</ul>
+
+<blockquote><strong>[SCREENSHOT: Rekapitulasi - tab Kehadiran]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Rekapitulasi Kehadiran</span><br><span class="path">File: images/manual/32-rekapitulasi-kehadiran.png</span></div></code></blockquote>
+
+<h4>B. Rekap Individu</h4>
+<p><strong>Menu:</strong> <code>Rekap Individu</code> (<code>/rekap-individu</code>)  </p>
+<p>Rekap per siswa (nilai, kehadiran, pelanggaran, catatan).</p>
+
+<blockquote><strong>[SCREENSHOT: Rekap Individu]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Rekap Individu</span><br><span class="path">File: images/manual/33-rekap-individu.png</span></div></code></blockquote>
+
+<h4>C. Analisis Kelas</h4>
+<p><strong>Menu:</strong> <code>Analisis Kelas</code> (<code>/analisis-kelas</code>)  </p>
+<p>Analisis performa kelas.</p>
+
+<blockquote><strong>[SCREENSHOT: Analisis Kelas]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Analisis Kelas</span><br><span class="path">File: images/manual/34-analisis-kelas.png</span></div></code></blockquote>
+
+<h4>D. Sistem Peringatan Dini</h4>
+<p><strong>Menu:</strong> <code>Sistem Peringatan Dini</code> (<code>/sistem-peringatan</code>)  </p>
+<p>Menampilkan indikator/peringatan siswa berisiko (berdasarkan data kehadiran/nilai/pelanggaran).</p>
+
+<blockquote><strong>[SCREENSHOT: Sistem Peringatan Dini]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Sistem Peringatan Dini</span><br><span class="path">File: images/manual/35-early-warning.png</span></div></code></blockquote>
+
+<h4>E. Portofolio Guru</h4>
+<p><strong>Menu:</strong> <code>Portofolio Guru</code> (<code>/portfolio</code>)  </p>
+<p>Dokumentasi/portofolio guru.</p>
+
+<blockquote><strong>[SCREENSHOT: Portofolio Guru]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Portofolio Guru</span><br><span class="path">File: images/manual/36-portofolio.png</span></div></code></blockquote>
+
+<h4>F. Kartu Kendali Tugas</h4>
+<p><strong>Menu:</strong> <code>Kartu Kendali Tugas</code> (<code>/kartu-kendali</code>)  </p>
+<p>Kartu kendali penugasan/tugas.</p>
+
+<blockquote><strong>[SCREENSHOT: Kartu Kendali Tugas]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Kartu Kendali Tugas</span><br><span class="path">File: images/manual/37-kartu-kendali.png</span></div></code></blockquote>
+
+<h4>G. Laporan Orang Tua</h4>
+<p><strong>Menu:</strong> <code>Laporan Orang Tua</code> (<code>/monitoring-laporan-ortu</code>)  </p>
+<p>Monitoring laporan untuk orang tua.</p>
+
+<blockquote><strong>[SCREENSHOT: Laporan Orang Tua]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Laporan Orang Tua</span><br><span class="path">File: images/manual/38-laporan-ortu.png</span></div></code></blockquote>
+
+<h4>H. Pengumuman Sekolah</h4>
+<p><strong>Menu:</strong> <code>Pengumuman Sekolah</code> (<code>/pengumuman</code>)  </p>
+<p>Pengelolaan/publikasi pengumuman.</p>
+
+<blockquote><strong>[SCREENSHOT: Pengumuman Sekolah]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Pengumuman Sekolah</span><br><span class="path">File: images/manual/39-pengumuman.png</span></div></code></blockquote>
+
+<h4>I. Instalasi Aplikasi</h4>
+<p><strong>Menu:</strong> <code>Instalasi Aplikasi</code> (<code>/instalasi-aplikasi</code>)  </p>
+<p>Informasi instalasi aplikasi/PWA di perangkat.</p>
+
+<blockquote><strong>[SCREENSHOT: Instalasi Aplikasi]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Instalasi Aplikasi</span><br><span class="path">File: images/manual/40-instalasi-aplikasi.png</span></div></code></blockquote>
+
+<h3>3.6 Modul Perwalian (Wali Kelas)</h3>
+
+<p><strong>Menu:</strong> <code>Wali Kelas</code> (<code>/wali-kelas</code>) — muncul jika pengguna adalah wali kelas yang ditugaskan.</p>
+
+<p>Fungsi utama:</p>
+<ul>
+<li>Monitoring kelas binaan.</li>
+<li>Ringkasan kehadiran harian/sesi.</li>
+<li>Riwayat ketidakhadiran.</li>
+<li>Rekap pelanggaran kelas.</li>
+<li>Unduh rekap absensi bulanan (PDF).</li>
+</ul>
+
+<p>Langkah unduh PDF absensi bulanan:</p>
+<p>1. Buka menu <strong>Wali Kelas</strong>.</p>
+<p>2. Pilih <strong>Bulan</strong> dan <strong>Tahun</strong>.</p>
+<p>3. Klik <strong>Unduh PDF Bulanan</strong>.</p>
+<p>4. PDF akan terunduh.</p>
+
+<p>Isi PDF absensi (format saat ini):</p>
+<ul>
+<li>Ringkasan keseluruhan.</li>
+<li>Rekap ringkas per bulan (angka).</li>
+<li>Matriks kehadiran per bulan (pecah per bulan; header tabel berulang saat lanjut halaman).</li>
+<li>Tanda tangan Kepala Sekolah dan Wali Kelas.</li>
+</ul>
+
+<blockquote><strong>[SCREENSHOT: Halaman Wali Kelas]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Wali Kelas</span><br><span class="path">File: images/manual/41-wali-kelas.png</span></div></code></blockquote>
+
+<blockquote><strong>[SCREENSHOT: Contoh PDF Rekap Absensi]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">PDF Rekap Absensi</span><br><span class="path">File: images/manual/42-pdf-rekap-absensi.png</span></div></code></blockquote>
+
+<h3>3.7 Master Data / Data Saya</h3>
+
+<p><strong>Admin:</strong> <code>Master Data</code> (<code>/master-data</code>)  </p>
+<p><strong>Guru:</strong> <code>Data Saya</code> (<code>/master-data</code>)</p>
+
+<p>Fungsi (tergantung role):</p>
+<ul>
+<li>Admin: kelola data sekolah, guru, siswa, kelas, mapel, jadwal, penugasan, dan data pendukung lainnya.</li>
+<li>Guru: melihat/mengelola data yang relevan untuk dirinya.</li>
+</ul>
+
+<blockquote><strong>[SCREENSHOT: Master Data Admin]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Master Data Admin</span><br><span class="path">File: images/manual/43-master-data-admin.png</span></div></code></blockquote>
+
+<blockquote><strong>[SCREENSHOT: Data Saya Guru]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Data Saya Guru</span><br><span class="path">File: images/manual/44-data-saya-guru.png</span></div></code></blockquote>
+
+<h3>3.8 Portal Perpustakaan</h3>
+
+<p><strong>Role:</strong> Pustakawan (<code>/library/dashboard</code>) / akses admin ke menu perpustakaan.</p>
+
+<p>Menu:</p>
+<ul>
+<li><strong>Dashboard Perpustakaan</strong> (<code>/library/dashboard</code>)</li>
+<li><strong>Katalog Buku</strong> (<code>/library/books</code>)</li>
+<li><strong>Peminjaman</strong> (<code>/library/loans</code>)</li>
+</ul>
+
+<blockquote><strong>[SCREENSHOT: Dashboard Perpustakaan]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Dashboard Perpustakaan</span><br><span class="path">File: images/manual/45-library-dashboard.png</span></div></code></blockquote>
+
+<blockquote><strong>[SCREENSHOT: Katalog Buku]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Katalog Buku</span><br><span class="path">File: images/manual/46-library-books.png</span></div></code></blockquote>
+
+<blockquote><strong>[SCREENSHOT: Manajemen Peminjaman]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Peminjaman Buku</span><br><span class="path">File: images/manual/47-library-loans.png</span></div></code></blockquote>
+
+<h3>3.9 Portal Siswa</h3>
+
+<p><strong>Role:</strong> Siswa (akses <code>/siswa</code>)</p>
+
+<p>Menu:</p>
+<ul>
+<li>Dashboard Siswa</li>
+<li>Jadwal (<code>/siswa/jadwal</code>)</li>
+<li>Kehadiran (<code>/siswa/kehadiran</code>)</li>
+<li>Nilai (<code>/siswa/nilai</code>)</li>
+<li>Tugas (<code>/siswa/tugas</code>)</li>
+<li>Pelanggaran (<code>/siswa/pelanggaran</code>)</li>
+<li>Perpustakaan (<code>/siswa/perpustakaan</code>)</li>
+<li>Laporan (<code>/siswa/laporan</code>)</li>
+</ul>
+
+<blockquote><strong>[SCREENSHOT: Dashboard Siswa]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Dashboard Siswa</span><br><span class="path">File: images/manual/48-siswa-dashboard.png</span></div></code></blockquote>
+
+<blockquote><strong>[SCREENSHOT: Halaman Kehadiran/Nilai Siswa]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Siswa Kehadiran Nilai</span><br><span class="path">File: images/manual/49-siswa-kehadiran-nilai.png</span></div></code></blockquote>
+
+<h3>3.10 Portal Orang Tua</h3>
+
+<p><strong>Role:</strong> Orang Tua (akses <code>/orangtua</code>)</p>
+
+<p>Menu:</p>
+<ul>
+<li>Dashboard Orang Tua</li>
+<li>Jadwal (<code>/orangtua/jadwal</code>)</li>
+<li>Kehadiran (<code>/orangtua/kehadiran</code>)</li>
+<li>Nilai (<code>/orangtua/nilai</code>)</li>
+<li>Tugas (<code>/orangtua/tugas</code>)</li>
+<li>Pelanggaran (<code>/orangtua/pelanggaran</code>)</li>
+<li>Perpustakaan (<code>/orangtua/perpustakaan</code>)</li>
+<li>Laporan (<code>/orangtua/laporan</code>)</li>
+</ul>
+
+<blockquote><strong>[SCREENSHOT: Dashboard Orang Tua]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Dashboard Orang Tua</span><br><span class="path">File: images/manual/50-orangtua-dashboard.png</span></div></code></blockquote>
+
+<h3>3.11 Pengumuman, Notifikasi, dan PWA</h3>
+
+<ul>
+<li><strong>Pengumuman</strong>: admin/guru (sesuai akses) dapat melihat/mengelola pengumuman.</li>
+<li><strong>Notifikasi</strong>: aplikasi memiliki dukungan notifikasi/pengingatan (tergantung izin browser/perangkat).</li>
+<li><strong>Mode offline/PWA</strong>: aplikasi memiliki service worker dan indikator offline; beberapa fungsi tetap membutuhkan koneksi server.</li>
+</ul>
+
+<blockquote><strong>[SCREENSHOT: Popup/widget pengumuman]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Pengumuman</span><br><span class="path">File: images/manual/51-pengumuman-popup.png</span></div></code></blockquote>
+
+<blockquote><strong>[SCREENSHOT: Izin notifikasi browser]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Notifikasi browser</span><br><span class="path">File: images/manual/52-notifikasi-browser.png</span></div></code></blockquote>
+
+<hr>
+
+<h2>4. Panduan Cetak / Ekspor PDF &amp; Excel</h2>
+
+<p>Beberapa modul menyediakan ekspor/cetak. Contoh yang tersedia di aplikasi:</p>
+
+<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;width:100%;margin:8px 0;">
+<thead><tr><th>Fitur</th><th>Format</th><th>Lokasi</th><th>Catatan</th></tr></thead><tbody>
+<tr><td>Rekap Absensi Bulanan (Wali Kelas)</td><td>PDF</td><td>Wali Kelas → &quot;Unduh PDF Bulanan&quot;</td><td>PDF server-side (DomPDF), periode bulanan/rentang didukung endpoint</td></tr>
+<tr><td>Rekapitulasi Kehadiran</td><td>Excel/PDF (sesuai tombol)</td><td>Rekapitulasi → tab Kehadiran</td><td>Ekspor dari halaman rekap</td></tr>
+<tr><td>Rekap Individu</td><td>PDF</td><td>Rekap Individu</td><td>Rekap portofolio siswa</td></tr>
+<tr><td>Laporan lain (jurnal/nilai/pelanggaran/kartu kendali/dll.)</td><td>PDF/Excel/Word sesuai modul</td><td>Menu terkait</td><td>Tergantung modul</td></tr>
+</tbody></table>
+
+<blockquote><strong>[SCREENSHOT: Contoh tombol ekspor PDF/Excel]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Tombol ekspor</span><br><span class="path">File: images/manual/53-export-pdf-excel.png</span></div></code></blockquote>
+
+<p><strong>Tips cetak PDF:</strong></p>
+<ul>
+<li>Pastikan data periode (bulan/tahun/semester/tahun ajaran) sudah benar.</li>
+<li>Jika kop surat belum benar (nama sekolah/kepala sekolah), periksa <strong>Profil Sekolah</strong> di Master Data/Admin.</li>
+<li>Jika kota tanda tangan salah/kosong, set <code>APP_CITY</code> di <code>.env</code> lalu jalankan <code>php artisan config:clear</code>.</li>
+</ul>
+
+<hr>
+
+<h2>5. Troubleshooting (Masalah Umum)</h2>
+
+<h3>A. Tidak bisa login</h3>
+<ul>
+<li>Pastikan email/username dan password benar.</li>
+<li>Pastikan server backend berjalan dan database terhubung.</li>
+<li>Cek <code>APP_URL</code> dan konfigurasi session/database di <code>.env</code>.</li>
+</ul>
+
+<h3>B. Halaman kosong / error setelah update</h3>
+<ul>
+<li>Jalankan:</li>
+</ul>
+<p>  ```bash</p>
+<p>  npm run build</p>
+<p>  php artisan optimize:clear</p>
+<p>  ```</p>
+<ul>
+<li>Pastikan <code>public/build/</code> hasil build terbaru sudah ter-upload.</li>
+<li>Hard refresh browser (<code>Ctrl+F5</code>).</li>
+</ul>
+
+<h3>C. PDF gagal diunduh / kop tidak sesuai</h3>
+<ul>
+<li>Pastikan user punya akses ke kelas/mapel.</li>
+<li>Pastikan profil sekolah admin sudah terisi.</li>
+<li>Pastikan <code>APP_CITY</code> di <code>.env</code> terisi.</li>
+<li>Jalankan:</li>
+</ul>
+<p>  ```bash</p>
+<p>  php artisan config:clear</p>
+<p>  php artisan config:cache</p>
+<p>  ```</p>
+
+<h3>D. Error 403 (Forbidden) saat akses data</h3>
+<ul>
+<li>Periksa role user (admin/guru/wali kelas).</li>
+<li>Beberapa endpoint hanya untuk admin (mis. manajemen/assignment tertentu).</li>
+<li>Untuk guru, pastikan penugasan mapel/kelas sudah diatur admin.</li>
+</ul>
+
+<h3>E. Upload/logo/file tidak tampil</h3>
+<ul>
+<li>Pastikan sudah menjalankan:</li>
+</ul>
+<p>  ```bash</p>
+<p>  php artisan storage:link</p>
+<p>  ```</p>
+<ul>
+<li>Pastikan permission folder <code>storage/</code> dan <code>bootstrap/cache/</code> writable.</li>
+</ul>
+
+<h3>F. Data jadwal/absensi/nilai tidak muncul</h3>
+<ul>
+<li>Pastikan master data sudah lengkap (kelas, siswa, mapel, guru, penugasan, jadwal).</li>
+<li>Pastikan filter periode/semester/tahun ajaran sesuai.</li>
+</ul>
+
+<blockquote><strong>[SCREENSHOT: Contoh pesan error umum]</strong>  </blockquote>
+<blockquote><code><div class="shot">[SCREENSHOT] <span class="cap">Troubleshooting</span><br><span class="path">File: images/manual/54-troubleshooting.png</span></div></code></blockquote>
+
+<hr>
+
+<h2>6. Catatan Teknis Singkat</h2>
+
+<ul>
+<li><strong>Backend:</strong> Laravel (PHP 8.3+), Sanctum auth, DomPDF.</li>
+<li><strong>Frontend:</strong> React + Vite + Tailwind.</li>
+<li><strong>Mode UI:</strong> mendukung tema terang/gelap (dark mode) dan PWA.</li>
+<li><strong>Penting saat deploy:</strong> jika mengubah <code>config/*.php</code> atau <code>.env</code> yang dipakai config, jalankan <code>php artisan config:clear</code> (dan <code>config:cache</code> di produksi).</li>
+</ul>
+
+<hr>
+
+<h2>Checklist Screenshot yang Perlu Disiapkan</h2>
+
+<p>Buat folder: <code>docs/images/manual/</code></p>
+
+<p>Daftar file screenshot yang direkomendasikan:</p>
+<ul>
+<li><code>01-cek-versi-lingkungan.png</code></li>
+<li><code>02-instalasi-dependensi.png</code></li>
+<li><code>03-konfigurasi-env.png</code></li>
+<li><code>04-migrasi-database.png</code></li>
+<li><code>05-run-dev.png</code></li>
+<li><code>06-build-produksi.png</code></li>
+<li><code>07-deploy-update.png</code></li>
+<li><code>08-login.png</code></li>
+<li><code>09-dashboard-role.png</code></li>
+<li><code>10-master-data-sekolah.png</code></li>
+<li><code>11-master-data-kelas-siswa-guru.png</code></li>
+<li><code>12-profil-sekolah.png</code></li>
+<li><code>13-install-pwa.png</code></li>
+<li><code>14-dashboard.png</code></li>
+<li><code>15-jadwal-mengajar.png</code></li>
+<li><code>16-program-mengajar.png</code></li>
+<li><code>17-rpp.png</code></li>
+<li><code>18-lkpd.png</code></li>
+<li><code>19-bahan-ajar.png</code></li>
+<li><code>20-generator-soal.png</code></li>
+<li><code>21-penugasan.png</code></li>
+<li><code>22-absensi.png</code></li>
+<li><code>23-monitoring-absensi.png</code></li>
+<li><code>24-absensi-terlewat.png</code></li>
+<li><code>25-jurnal.png</code></li>
+<li><code>26-input-nilai.png</code></li>
+<li><code>27-monitoring-nilai.png</code></li>
+<li><code>28-penilaian-kktp.png</code></li>
+<li><code>29-analisis-ulangan-harian.png</code></li>
+<li><code>30-pelanggaran.png</code></li>
+<li><code>31-leaderboard.png</code></li>
+<li><code>32-rekapitulasi-kehadiran.png</code></li>
+<li><code>33-rekap-individu.png</code></li>
+<li><code>34-analisis-kelas.png</code></li>
+<li><code>35-early-warning.png</code></li>
+<li><code>36-portofolio.png</code></li>
+<li><code>37-kartu-kendali.png</code></li>
+<li><code>38-laporan-ortu.png</code></li>
+<li><code>39-pengumuman.png</code></li>
+<li><code>40-instalasi-aplikasi.png</code></li>
+<li><code>41-wali-kelas.png</code></li>
+<li><code>42-pdf-rekap-absensi.png</code></li>
+<li><code>43-master-data-admin.png</code></li>
+<li><code>44-data-saya-guru.png</code></li>
+<li><code>45-library-dashboard.png</code></li>
+<li><code>46-library-books.png</code></li>
+<li><code>47-library-loans.png</code></li>
+<li><code>48-siswa-dashboard.png</code></li>
+<li><code>49-siswa-kehadiran-nilai.png</code></li>
+<li><code>50-orangtua-dashboard.png</code></li>
+<li><code>51-pengumuman-popup.png</code></li>
+<li><code>52-notifikasi-browser.png</code></li>
+<li><code>53-export-pdf-excel.png</code></li>
+<li><code>54-troubleshooting.png</code></li>
+</ul>
+
+<hr>
+
+<p><em>Dokumen ini dibuat berdasarkan struktur menu/route aplikasi yang ada di kode sumber. Jika ada penambahan fitur baru, perbarui bagian menu dan screenshot terkait.</em></p>
+</body>
+</html>

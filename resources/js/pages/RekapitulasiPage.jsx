@@ -28,18 +28,42 @@ const GRADE_TYPE_LABELS = {
   formatif: 'Formatif',
   sumatif: 'Sumatif',
   harian: 'Harian',
+  ulangan: 'Ulangan',
+  'ulangan harian': 'Ulangan Harian',
   uts: 'UTS',
   uas: 'UAS',
+  'tengah semester': 'Tengah Semester',
+  'akhir semester': 'Akhir Semester',
   praktik: 'Praktik',
+  keterampilan: 'Keterampilan',
   tugas: 'Tugas',
-  sikap: 'Sikap',
-  'ulangan harian': 'Ulangan Harian'
+  sikap: 'Sikap'
+};
+
+const GRADE_GROUPS = {
+  harian: { key: 'harian', label: 'Harian', code: 'H', order: 0 },
+  praktik: { key: 'praktik', label: 'Praktik', code: 'P', order: 1 },
+  sumatif: { key: 'sumatif', label: 'Sumatif', code: 'S', order: 2 },
+  sikap: { key: 'sikap', label: 'Sikap', code: 'K', order: 3 }
 };
 
 const getGradeTypeLabel = (type) => {
-  const key = String(type || '').toLowerCase();
+  const key = String(type || '').trim().toLowerCase();
   return GRADE_TYPE_LABELS[key] || String(type || '-');
 };
+
+// Fallback ke 'harian' mengikuti GradeCalculationService: semua jenis selain
+// praktik/sikap masuk komponen pengetahuan, termasuk jenis lama/import.
+const getGradeGroupKey = (type) => {
+  const key = String(type || '').trim().toLowerCase();
+  if (['formatif', 'harian', 'ulangan', 'ulangan harian', 'tugas'].includes(key)) return 'harian';
+  if (['praktik', 'keterampilan'].includes(key)) return 'praktik';
+  if (['sumatif', 'uts', 'uas', 'tengah semester', 'akhir semester'].includes(key)) return 'sumatif';
+  if (key === 'sikap') return 'sikap';
+  return 'harian';
+};
+
+const getGradeGroup = (type) => GRADE_GROUPS[getGradeGroupKey(type)] || GRADE_GROUPS.harian;
 
 // Satu kolom mewakili satu penilaian (jenis + materi + tanggal), bukan satu record nilai siswa.
 const getGradeTopicKey = (topic) => String(topic || '').trim().toLowerCase();
@@ -57,7 +81,8 @@ const formatGradeOrDash = (value) => (value === null || value === undefined || v
 
 const getNilaiItemLegend = (item) => {
   const date = item.date ? ` - ${moment(item.date).format('DD/MM/YYYY')}` : '';
-  return `${item.code}. ${item.topic} (${getGradeTypeLabel(item.type)})${date}`;
+  const groupLabel = item.groupLabel || getGradeGroup(item.type).label;
+  return `${item.code}. [${groupLabel}] ${item.topic} (${getGradeTypeLabel(item.type)})${date}`;
 };
 
 const RekapitulasiPage = () => {
@@ -138,11 +163,10 @@ const RekapitulasiPage = () => {
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
-        const [profileRes, classesRes, subjectsRes, assignmentsRes] = await Promise.all([
+        const [profileRes, classesRes, subjectsRes] = await Promise.all([
           api.get('/profile'),
           api.get('/classes?all=true'),
           api.get('/subjects'),
-          api.get('/assignments')
         ]);
 
         const { profile, user } = profileRes.data;
@@ -150,8 +174,16 @@ const RekapitulasiPage = () => {
         setSchoolName(profile.school_name || '');
         setTeacherName(user.name || '');
 
-        const assignmentData = assignmentsRes.data.data || assignmentsRes.data || [];
-        setAssignments(assignmentData);
+        // /assignments is admin-only; teachers don't need it (teacher name falls back to profile).
+        if (user?.role === 'admin' || user?.role === 'adminer') {
+          try {
+            const assignmentsRes = await api.get('/assignments');
+            const assignmentData = assignmentsRes.data.data || assignmentsRes.data || [];
+            setAssignments(assignmentData);
+          } catch (e) {
+            // Non-blocking: PDF export falls back to logged-in user name.
+          }
+        }
 
         // Try to set signing location from profile heuristic if not in localStorage
         const savedLoc = localStorage.getItem('QUIZ_SIGNING_LOCATION');
@@ -643,7 +675,9 @@ const RekapitulasiPage = () => {
     setIsLoadingNilai(true);
     try {
       const [studentsRes, agreementRes, summaryRes] = await Promise.all([
-        api.get('/students', { params: { class_id: selectedNilaiClass } }),
+        // Daftar siswa dari endpoint ini dibatasi role/penugasan, jadi hanya
+        // dipakai sebagai tambahan. Sumber utama tetap ringkasan backend.
+        api.get('/students', { params: { class_id: selectedNilaiClass } }).catch(() => ({ data: { data: [] } })),
         api.get(`/class-agreements/${selectedNilaiClass}`).catch(() => ({ data: { knowledge_weight: 40, practice_weight: 60, academic_weight: 50, attitude_weight: 50 } })),
         api.get('/grades/class-summary', {
           params: {
@@ -657,12 +691,26 @@ const RekapitulasiPage = () => {
         })
       ]);
 
-      const fetchedStudents = studentsRes.data.data || studentsRes.data || [];
-      const summariesByStudent = summaryRes.data.summaries || {};
+      const fetchedStudentsRaw = studentsRes.data?.data || studentsRes.data || [];
+      const fetchedStudents = Array.isArray(fetchedStudentsRaw) ? fetchedStudentsRaw : [];
+      const summariesByStudent = summaryRes.data?.summaries || {};
+
+      // Ringkasan backend memuat identitas siswa yang benar-benar punya nilai
+      // pada kelas/periode ini (termasuk siswa yang sudah pindah rombel).
+      const summaryStudents = Object.values(summariesByStudent)
+        .map(s => s?.student)
+        .filter(s => s && s.id);
+
+      const mergedStudents = new Map();
+      [...fetchedStudents, ...summaryStudents].forEach(st => {
+        const key = String(st.id);
+        mergedStudents.set(key, { ...(mergedStudents.get(key) || {}), ...st });
+      });
+      const recapStudents = Array.from(mergedStudents.values());
 
       // Satu request untuk seluruh kelas. Siswa tidak boleh hilang dari rekap
       // hanya karena ringkasannya kosong/gagal; baris tetap tampil dengan nilai 0.
-      const summaries = fetchedStudents.map(st => ({
+      const summaries = recapStudents.map(st => ({
         student: st,
         summary: summariesByStudent[st.id] || summariesByStudent[String(st.id)] || null
       }));
@@ -679,22 +727,30 @@ const RekapitulasiPage = () => {
               itemKey,
               topic: String(record.topic || '').trim() || 'Tanpa keterangan',
               type: typeGroup.type || '-',
+              groupKey: getGradeGroupKey(typeGroup.type),
+              groupLabel: getGradeGroup(typeGroup.type).label,
               date: record.date || null
             });
           });
         });
       });
 
+      const groupCounters = {};
       const sortedItems = Array.from(itemsByKey.values())
         .sort((a, b) => {
+          const groupA = GRADE_GROUPS[a.groupKey] || GRADE_GROUPS.harian;
+          const groupB = GRADE_GROUPS[b.groupKey] || GRADE_GROUPS.harian;
+          if (groupA.order !== groupB.order) return groupA.order - groupB.order;
           if (a.date && b.date && a.date !== b.date) return a.date.localeCompare(b.date);
           if (a.date && !b.date) return -1;
           if (!a.date && b.date) return 1;
           if (a.type !== b.type) return String(a.type).localeCompare(String(b.type));
           return a.topic.localeCompare(b.topic);
         })
-        .map((item, index) => {
-          const code = String(index + 1).padStart(2, '0');
+        .map((item) => {
+          const group = GRADE_GROUPS[item.groupKey] || GRADE_GROUPS.harian;
+          groupCounters[group.key] = (groupCounters[group.key] || 0) + 1;
+          const code = `${group.code}${String(groupCounters[group.key]).padStart(2, '0')}`;
           return { ...item, code, accessor: `item_${code}` };
         });
 
@@ -704,10 +760,21 @@ const RekapitulasiPage = () => {
         const subjectEntry = summary?.by_subject?.find(s => String(s.subject_id) === String(selectedNilaiSubject));
         const nilaiAkhir = subjectEntry?.nilai_akhir ?? 0;
         const nilaiSikap = subjectEntry?.nilai_sikap ?? Math.max(0, 100 - (summary?.infraction_summary?.total_points || 0));
-        const praktikAvg = subjectEntry?.avg_practice ?? 0;
-        const knowledgeAvg = subjectEntry?.avg_knowledge ?? 0;
-        const formatifGroup = subjectEntry?.by_type?.find(g => String(g.type).toLowerCase() === 'formatif');
-        const sumatifGroup = subjectEntry?.by_type?.find(g => String(g.type).toLowerCase() === 'sumatif');
+
+        // Rata-rata ringkasan dihitung per kelompok jenis, bukan dari
+        // avg_knowledge yang menggabungkan seluruh jenis pengetahuan.
+        const scoresByGroup = { harian: [], praktik: [], sumatif: [], sikap: [] };
+        subjectEntry?.by_type?.forEach(typeGroup => {
+          typeGroup.records?.forEach(record => {
+            const groupKey = getGradeGroupKey(typeGroup.type);
+            if (!scoresByGroup[groupKey]) scoresByGroup[groupKey] = [];
+            scoresByGroup[groupKey].push(Number(record.score));
+          });
+        });
+        const averageByGroup = (key) => {
+          const values = scoresByGroup[key] || [];
+          return values.length ? values.reduce((total, value) => total + value, 0) / values.length : null;
+        };
 
         const itemScores = {};
         sortedItems.forEach(item => { itemScores[item.accessor] = '-'; });
@@ -724,10 +791,9 @@ const RekapitulasiPage = () => {
           nis: student.nisn || student.nis,
           name: student.name,
           ...itemScores,
-          NH_avg: formatGradeValue(knowledgeAvg),
-          Formatif_avg: formatGradeOrDash(formatifGroup?.average),
-          Sumatif_avg: formatGradeOrDash(sumatifGroup?.average),
-          Praktik_avg: formatGradeValue(praktikAvg),
+          Harian_avg: formatGradeOrDash(averageByGroup('harian')),
+          Sumatif_avg: formatGradeOrDash(averageByGroup('sumatif')),
+          Praktik_avg: formatGradeOrDash(averageByGroup('praktik')),
           Sikap_avg: formatGradeValue(nilaiSikap),
           Sikap_predikat: getAttitudePredicate(Math.round(nilaiSikap)),
           NA: formatGradeValue(nilaiAkhir),
@@ -736,7 +802,7 @@ const RekapitulasiPage = () => {
           akademikWeight: (agreementRes.data.academic_weight ?? 50).toString(),
           sikapWeight: (agreementRes.data.attitude_weight ?? 50).toString()
         };
-      }).sort((a, b) => a.absen - b.absen);
+      }).sort((a, b) => (Number(a.absen) || 0) - (Number(b.absen) || 0));
 
       setNilaiItems(sortedItems);
       setNilaiData(finalNilaiData);
@@ -754,7 +820,7 @@ const RekapitulasiPage = () => {
       return;
     }
     const classObj = classes.find(c => String(c.id) === String(selectedNilaiClass));
-    const subjectObj = subjects.find(s => s.id === selectedNilaiSubject);
+    const subjectObj = subjects.find(s => String(s.id) === String(selectedNilaiSubject));
     const nilaiLegend = nilaiItems.map(getNilaiItemLegend);
     generateNilaiRecapPDF(nilaiData, schoolName, nilaiStartDate, nilaiEndDate, teacherName, classObj?.rombel || selectedNilaiClass, subjectObj?.name || selectedNilaiSubject, userProfile, true, nilaiColumns, nilaiLegend);
   };
@@ -765,7 +831,7 @@ const RekapitulasiPage = () => {
       return;
     }
     const classObj = classes.find(c => String(c.id) === String(selectedNilaiClass));
-    const subjectObj = subjects.find(s => s.id === selectedNilaiSubject);
+    const subjectObj = subjects.find(s => String(s.id) === String(selectedNilaiSubject));
     const headerRow = nilaiColumns.map(col => col.header.label);
     const dataRows = nilaiData.map(row => nilaiColumns.map(col => row[col.accessor] ?? '-'));
     const worksheet = XLSX.utils.aoa_to_sheet([headerRow, ...dataRows]);
@@ -945,9 +1011,8 @@ const RekapitulasiPage = () => {
     { header: { label: 'NISN' }, accessor: 'nis' },
     { header: { label: 'Nama Siswa' }, accessor: 'name' },
     ...nilaiItems.map(item => ({ header: { label: item.code }, accessor: item.accessor })),
-    { header: { label: 'Rata-rata NH' }, accessor: 'NH_avg' },
-    { header: { label: 'Formatif' }, accessor: 'Formatif_avg' },
-    { header: { label: 'Sumatif' }, accessor: 'Sumatif_avg' },
+    { header: { label: 'Rata-rata Harian' }, accessor: 'Harian_avg' },
+    { header: { label: 'Rata-rata Sumatif' }, accessor: 'Sumatif_avg' },
     {
       header: {
         label: nilaiData.length > 0 && nilaiData[0].practiceW
@@ -1439,7 +1504,7 @@ const RekapitulasiPage = () => {
                     <div className="p-6 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center">
                       <h3 className="text-lg font-bold text-gray-900 dark:text-white">Rekapitulasi Nilai Peserta Didik</h3>
                       <div className="text-sm font-medium text-primary bg-primary/10 px-3 py-1 rounded-full">
-                        {subjects.find(s => s.id === selectedNilaiSubject)?.name || selectedNilaiSubject}
+                        {subjects.find(s => String(s.id) === String(selectedNilaiSubject))?.name || selectedNilaiSubject}
                       </div>
                     </div>
                     <div className="overflow-x-auto">
@@ -1470,7 +1535,7 @@ const RekapitulasiPage = () => {
                           {nilaiItems.map(item => (
                             <div key={item.itemKey} className="flex gap-2 text-xs text-gray-600 dark:text-gray-300">
                               <span className="font-mono font-bold text-primary">{item.code}.</span>
-                              <span>{item.topic} ({getGradeTypeLabel(item.type)}){item.date ? ` - ${moment(item.date).format('DD/MM/YYYY')}` : ''}</span>
+                              <span>[{item.groupLabel || getGradeGroup(item.type).label}] {item.topic} ({getGradeTypeLabel(item.type)}){item.date ? ` - ${moment(item.date).format('DD/MM/YYYY')}` : ''}</span>
                             </div>
                           ))}
                         </div>

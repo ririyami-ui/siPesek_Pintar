@@ -173,12 +173,18 @@ export default function DashboardPage() {
 
       const missedMap = {};
       journalsData.forEach(j => {
-        if (j.is_implemented == 0 || j.is_implemented === false) {
-          const key = `${j.class_name || j.className}-${j.subject_name || j.subjectName}`;
+        const status = String(j.status || '').toLowerCase();
+        const isMissed = status ? status !== 'terlaksana' : (j.is_implemented == 0 || j.is_implemented === false);
+        if (isMissed) {
+          const className = j.class?.rombel || j.class_name || j.className || '-';
+          const subjectName = j.subject?.name || j.subject_name || j.subjectName || '-';
+          const key = `${className}-${subjectName}`;
           if (!missedMap[key] || moment(j.date).isAfter(missedMap[key].date)) {
             missedMap[key] = {
-              material: j.material,
-              date: j.date
+              material: j.topic || j.material || '-',
+              date: j.date,
+              className,
+              subjectName,
             };
           }
         }
@@ -207,22 +213,21 @@ export default function DashboardPage() {
       })).sort((a, b) => new Date(a.name) - new Date(b.name));
       setGradeChartData(gradeChart);
 
-      const attResponse = await api.get('/attendances', {
+      // Ringkasan agregat: cukup total status dan tren harian, tanpa menarik
+      // seluruh baris absensi (penyebab 500 di hosting saat data besar).
+      const attResponse = await api.get('/attendances/stats', {
         params: { semester: activeSemester, academic_year: academicYear }
       });
-      const attData = attResponse.data.data || attResponse.data;
+      const attStats = attResponse.data || {};
+      const attData = attStats.by_date || [];
       setAttendance(attData);
 
-      const attCounts = { 'hadir': 0, 'sakit': 0, 'izin': 0, 'alpa': 0 };
-      attData.forEach(a => {
-        const status = a.status?.toLowerCase();
-        if (attCounts[status] !== undefined) attCounts[status]++;
-      });
+      const attTotals = attStats.totals || {};
       const attChart = [
-        { name: 'Hadir', value: attCounts['hadir'] },
-        { name: 'Sakit', value: attCounts['sakit'] },
-        { name: 'Ijin', value: attCounts['izin'] },
-        { name: 'Alpha', value: attCounts['alpa'] }
+        { name: 'Hadir', value: attTotals.hadir || 0 },
+        { name: 'Sakit', value: attTotals.sakit || 0 },
+        { name: 'Ijin', value: attTotals.izin || 0 },
+        { name: 'Alpha', value: attTotals.alpa || 0 }
       ];
       setAttendanceChartData(attChart);
 
@@ -245,27 +250,30 @@ export default function DashboardPage() {
     return () => clearInterval(dashboardInterval);
   }, [fetchDashboardData]);
 
-  // Update currentTime every minute and detect active schedule
+  // Update currentTime setiap menit dan deteksi jadwal aktif
   useEffect(() => {
-    const timer = setInterval(() => {
+    const detectActiveSchedule = () => {
       const now = moment();
       setCurrentTime(now);
 
       // Detect active schedule based on backend status for consistency
       const active = todaySchedules.find(s => {
         if (s.type === 'non-teaching') return false;
-        
+
         // If backend provided status, trust it
         if (s.status === 'berlangsung' || s.status === 'menunggu_absen' || s.status === 'alfa' || s.status === 'assignment' || s.status === 'ditunda') {
-            const start = moment(s.startTime || s.start_time, 'HH:mm');
-            const end = moment(s.endTime || s.end_time, 'HH:mm');
-            if (end.isBefore(start)) end.add(1, 'day');
-            return now.isBetween(start, end, null, '[]');
+          const start = moment(s.startTime || s.start_time, 'HH:mm');
+          const end = moment(s.endTime || s.end_time, 'HH:mm');
+          if (end.isBefore(start)) end.add(1, 'day');
+          return now.isBetween(start, end, null, '[]');
         }
         return false;
       });
       setActiveSchedule(active);
-    }, 1000);
+    };
+
+    detectActiveSchedule();
+    const timer = setInterval(detectActiveSchedule, 60000);
     return () => clearInterval(timer);
   }, [todaySchedules]);
 

@@ -228,8 +228,8 @@ const MonitoringAbsensiPage = () => {
 
     useEffect(() => {
         fetchData();
-        const interval = setInterval(fetchData, 30000); // 30 sec refresh for real-time accuracy
-        const timer = setInterval(() => setCurrentTime(moment()), 1000);
+        const interval = setInterval(fetchData, 60000); // refresh per menit
+        const timer = setInterval(() => setCurrentTime(moment()), 60000);
         return () => {
             clearInterval(interval);
             clearInterval(timer);
@@ -261,10 +261,11 @@ const MonitoringAbsensiPage = () => {
             if (!shouldShow) return false;
 
             // Apply search filter if any
-            return rombel.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                   rombelGroups[rombel].some(s => 
-                       s.subject.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                       s.teacher.toLowerCase().includes(searchTerm.toLowerCase())
+            const term = searchTerm.toLowerCase();
+            return (rombel || '').toLowerCase().includes(term) ||
+                   rombelGroups[rombel].some(s =>
+                       (s.subject || '').toLowerCase().includes(term) ||
+                       (s.teacher || '').toLowerCase().includes(term)
                    );
         }).sort();
     }, [rombelGroups, searchTerm]);

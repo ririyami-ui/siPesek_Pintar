@@ -334,7 +334,7 @@ const RekapIndividuPage = () => {
                 // Keep a local reference for fallback
                 let summaryData = null;
                 // 1. Student Profile
-                const studentDoc = students.find(s => s.id === selectedStudentId);
+                const studentDoc = students.find(s => String(s.id) === String(selectedStudentId));
                 setSelectedStudent(studentDoc);
 
                 // 2. Fetch all academic data in parallel
@@ -423,10 +423,44 @@ const RekapIndividuPage = () => {
         return grades.filter(g => g.subjectName === selectedSubject);
     }, [grades, selectedSubject]);
 
+    // [FILTER MAPEL] Saat mapel dipilih, seluruh tampilan kehadiran (kartu, pie,
+    // rincian per mapel, riwayat harian, PDF, narasi) mengikuti mapel tersebut.
+    const scopedAttendance = useMemo(() => {
+        if (!selectedSubject) return attendance;
+        return attendance.filter(a => (a.subject?.name || '') === selectedSubject);
+    }, [attendance, selectedSubject]);
+
+    // Ringkasan kehadiran dari baris yang sudah difilter (dipakai saat mapel dipilih).
+    const scopedAttendanceSummary = useMemo(() => {
+        const counts = { Hadir: 0, Sakit: 0, Izin: 0, Alpha: 0 };
+        const dates = new Set();
+        scopedAttendance.forEach(a => {
+            const status = a.status === 'Alpa' ? 'Alpha' : a.status;
+            if (counts[status] !== undefined) counts[status]++;
+            if (a.date) dates.add(moment(a.date).format('YYYY-MM-DD'));
+        });
+        return { ...counts, total: scopedAttendance.length, schoolDays: dates.size };
+    }, [scopedAttendance]);
+
+    // Riwayat harian: satu baris per tanggal (sesi paling awal) agar siswa tidak
+    // muncul berkali-kali saat satu hari memiliki beberapa sesi/mapel.
+    const dailyAttendance = useMemo(() => {
+        const byDate = {};
+        scopedAttendance.forEach(a => {
+            if (!a.date) return;
+            const key = moment(a.date).format('YYYY-MM-DD');
+            const current = byDate[key];
+            if (!current || Number(a.id || 0) < Number(current.id || 0)) {
+                byDate[key] = a;
+            }
+        });
+        return Object.values(byDate).sort((a, b) => new Date(b.date) - new Date(a.date));
+    }, [scopedAttendance]);
+
     // Per-subject attendance breakdown
     const subjectAttendance = useMemo(() => {
         const map = {};
-        attendance.forEach(a => {
+        scopedAttendance.forEach(a => {
             const subj = a.subject?.name || 'Tanpa Mapel';
             if (!map[subj]) map[subj] = { Hadir: 0, Sakit: 0, Izin: 0, Alpha: 0, total: 0 };
             // Backend menyimpan 'alpa' → dikapitalisasi jadi 'Alpa'; samakan ke 'Alpha'
@@ -436,7 +470,7 @@ const RekapIndividuPage = () => {
             map[subj].total++;
         });
         return Object.entries(map).sort((a, b) => b[1].total - a[1].total).map(([name, st]) => ({ ...st, subject: name }));
-    }, [attendance]);
+    }, [scopedAttendance]);
 
     // Handle Student Selection via URL/State (Direct link from Early Warning)
 
@@ -476,17 +510,20 @@ const RekapIndividuPage = () => {
             ? Math.round(gradesData.by_subject.reduce((sum, g) => sum + g.nilai_sikap, 0) / gradesData.by_subject.length)
             : Math.max(0, 100 - (gradesData.infraction_summary?.total_points || 0));
 
+        // Saat filter mapel aktif, kehadiran dihitung dari baris mapel tersebut.
+        const attendanceView = selectedSubject ? scopedAttendanceSummary : null;
+
         setStats({
             academicAvg: scopedSubjects.length > 0 ? (scopedSubjects.reduce((sum, g) => sum + g.nilai_akademik, 0) / scopedSubjects.length).toFixed(2) : 0,
             attitudeScore: overallAttitude,
             attitudePredicate: getAttitudePredicate(overallAttitude),
             totalInfractionPoints: gradesData.infraction_summary?.total_points || 0,
             attendance: {
-                Hadir: gradesData.attendance_summary?.hadir || 0,
-                Sakit: gradesData.attendance_summary?.sakit || 0,
-                Izin: gradesData.attendance_summary?.izin || 0,
-                Alpha: gradesData.attendance_summary?.alpa || 0,
-                schoolDays: gradesData.attendance_summary?.school_days || 0,
+                Hadir: attendanceView ? attendanceView.Hadir : (gradesData.attendance_summary?.hadir || 0),
+                Sakit: attendanceView ? attendanceView.Sakit : (gradesData.attendance_summary?.sakit || 0),
+                Izin: attendanceView ? attendanceView.Izin : (gradesData.attendance_summary?.izin || 0),
+                Alpha: attendanceView ? attendanceView.Alpha : (gradesData.attendance_summary?.alpa || 0),
+                schoolDays: attendanceView ? attendanceView.schoolDays : (gradesData.attendance_summary?.school_days || 0),
                 studentCount: 1
             },
             finalScore: gradesData.overall_nilai_akhir || 0,
@@ -497,7 +534,7 @@ const RekapIndividuPage = () => {
             studentName: selectedStudent?.name || '',
             subjectFilter: selectedSubject,
             warnings: gradesData.warnings || [],
-            numDays: gradesData.attendance_summary?.total || 0,
+            numDays: attendanceView ? attendanceView.total : (gradesData.attendance_summary?.total || 0),
             radarData: gradesData.radar_data || {
                 "Keimanan": 85,
                 "Kewargaan": 85,
@@ -509,7 +546,7 @@ const RekapIndividuPage = () => {
                 "Komunikasi": 85
             }
         });
-    }, [gradesData, selectedStudent, selectedSubject]);
+    }, [gradesData, selectedStudent, selectedSubject, scopedAttendanceSummary]);
 
     const handleExportPDF = async () => {
         if (!selectedStudent) return;
@@ -544,7 +581,7 @@ const RekapIndividuPage = () => {
             student: selectedStudent,
             stats: stats,
             grades: filteredRawGrades, // Ekspor nilai mentah sesuai filter (pdfGenerator butuh date/subjectName/topic/score)
-            attendance: attendance,
+            attendance: scopedAttendance,
             infractions: infractions,
             narrative: narrativeNote,
             userProfile: userProfile,
@@ -594,7 +631,7 @@ const RekapIndividuPage = () => {
             const result = await generateStudentNarrative({
                 studentName: selectedStudent.name,
                 grades: grades,
-                attendance: attendance,
+                attendance: scopedAttendance,
                 infractions: infractions,
                 stats: stats
             }, userProfile, geminiModel);
@@ -614,14 +651,17 @@ const RekapIndividuPage = () => {
         } finally {
             setIsGenerating(false);
         }
-    }, [selectedStudentId, selectedStudent, grades, attendance, infractions, stats, userProfile, geminiModel, activeSemester, academicYear]);
+    }, [selectedStudentId, selectedStudent, grades, scopedAttendance, infractions, stats, userProfile, geminiModel, activeSemester, academicYear]);
 
-    // Auto-generate narrative if empty after fetching
+    // Auto-generate narrative if empty after fetching (dengan guard agar tidak retry infinite saat gagal)
+    const failedAutoGenerateRef = useRef(null);
     useEffect(() => {
-        if (!isLoading && selectedStudentId && !narrativeNote && !isGenerating && stats.studentName && stats.academicAvg !== 0) {
+        const studentKey = `${selectedStudentId}-${activeSemester}-${academicYear}`;
+        if (!isLoading && selectedStudentId && !narrativeNote && !isGenerating && stats.studentName && Number(stats.academicAvg) !== 0 && failedAutoGenerateRef.current !== studentKey) {
+            failedAutoGenerateRef.current = studentKey;
             handleGenerateNarrative(true);
         }
-    }, [isLoading, selectedStudentId, narrativeNote, isGenerating, stats, handleGenerateNarrative]);
+    }, [isLoading, selectedStudentId, narrativeNote, isGenerating, stats, handleGenerateNarrative, activeSemester, academicYear]);
 
     const handleGenerateParentMessage = async () => {
         if (!selectedStudentId || !narrativeNote || !selectedStudent || selectedStudent.id !== selectedStudentId) return;
@@ -1003,7 +1043,7 @@ const RekapIndividuPage = () => {
                                                         <tr><td colSpan="4" className="pb-1"></td></tr>
                                                     </thead>
                                                     <tbody className="text-xs divide-y dark:divide-gray-700">
-                                                        {attendance.length > 0 ? attendance.map((att, i) => (
+                                                        {dailyAttendance.length > 0 ? dailyAttendance.map((att, i) => (
                                                             <tr key={i}>
                                                                 <td className="py-1.5 text-gray-500 text-[10px] font-medium whitespace-nowrap">{moment(att.date).format('DD/MM/YY')}</td>
                                                                 <td className="py-1.5 font-bold text-gray-800 dark:text-gray-200 text-[10px]">

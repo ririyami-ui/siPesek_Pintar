@@ -434,9 +434,8 @@ export const generateNilaiRecapPDF = (nilaiData, schoolName, startDate, endDate,
       case 'absen': return 12;
       case 'nis': return 18;
       case 'name': return nameColumnWidth;
-      case 'NH_avg': return 14;
-      case 'Formatif_avg': return 12;
-      case 'Sumatif_avg': return 12;
+      case 'Harian_avg': return 14;
+      case 'Sumatif_avg': return 14;
       case 'Praktik_avg': return 14;
       case 'NA': return 16;
       case 'Sikap_avg': return 12;
@@ -488,12 +487,11 @@ export const generateNilaiRecapPDF = (nilaiData, schoolName, startDate, endDate,
   if (!isDetailedView) {
     const legacyColumns = [
       { header: { label: 'No. Absen' }, accessor: 'absen' },
-      { header: { label: 'NIS' }, accessor: 'nis' },
+      { header: { label: 'NISN' }, accessor: 'nis' },
       { header: { label: 'Nama Siswa' }, accessor: 'name' },
-      { header: { label: 'Rata NH' }, accessor: 'NH_avg' },
-      { header: { label: 'Formatif' }, accessor: 'Formatif_avg' },
-      { header: { label: 'Sumatif' }, accessor: 'Sumatif_avg' },
-      { header: { label: 'Praktik (60%)' }, accessor: 'Praktik_avg' },
+      { header: { label: 'Rata-rata Harian' }, accessor: 'Harian_avg' },
+      { header: { label: 'Rata-rata Sumatif' }, accessor: 'Sumatif_avg' },
+      { header: { label: 'Praktik' }, accessor: 'Praktik_avg' },
       { header: { label: 'Nilai Akhir (NA)' }, accessor: 'NA' },
     ];
     drawTable(legacyColumns, tableStartY);

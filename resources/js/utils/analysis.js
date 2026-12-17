@@ -107,6 +107,26 @@ export const getAllAttendance = async (userId = null, studentId = null, semester
 };
 
 /**
+ * Fetches aggregated attendance (total per status, per tanggal, per siswa).
+ * Jauh lebih ringan dari getAllAttendance karena tidak mengunduh tiap baris.
+ */
+export const getAttendanceStats = async (userId = null, studentId = null, semester, academicYear, classId = null) => {
+  try {
+    const params = {};
+    if (studentId) params.student_id = studentId;
+    if (classId) params.class_id = classId;
+    if (semester) params.semester = semester;
+    if (academicYear) params.academic_year = academicYear;
+
+    const res = await api.get('/attendances/stats', { params });
+    return res.data || { totals: {}, by_date: [], by_student: [] };
+  } catch (error) {
+    console.error("Error fetching attendance stats:", error);
+    return { totals: {}, by_date: [], by_student: [] };
+  }
+};
+
+/**
  * Fetches all teaching journals for a given user.
  */
 export const getAllJournals = async (userId = null, semester, academicYear, classId = null) => {
@@ -167,10 +187,10 @@ export const getAllInfractions = async (userId = null, studentId = null, semeste
 export const runEarlyWarningAnalysis = async (userId = null, activeSemester, academicYear, modelName, classId = null) => {
   try {
     // 1. Fetch all necessary data in parallel
-    const [studentsRaw, grades, attendance, journals, infractions] = await Promise.all([
+    const [studentsRaw, grades, attendanceStats, journals, infractions] = await Promise.all([
       getAllStudents(userId),
       getAllGrades(userId, null, activeSemester, academicYear, classId),
-      getAllAttendance(userId, null, activeSemester, academicYear, classId),
+      getAttendanceStats(userId, null, activeSemester, academicYear, classId),
       getAllJournals(userId, activeSemester, academicYear, classId),
       getAllInfractions(userId, null, activeSemester, academicYear, classId),
     ]);
@@ -317,14 +337,14 @@ export const runEarlyWarningAnalysis = async (userId = null, activeSemester, aca
     }
 
     // 3. Analyze Attendance — includes Alpha, Sakit, Izin
+    // Memakai agregat per siswa dari /attendances/stats (tanpa mengunduh tiap baris).
     const studentAbsences = {};
-    attendance.forEach(att => {
-      if (!studentAbsences[att.studentId]) {
-        studentAbsences[att.studentId] = { alpha: 0, sakit: 0, izin: 0 };
-      }
-      if (att.status === 'Alpha') studentAbsences[att.studentId].alpha++;
-      if (att.status === 'Sakit') studentAbsences[att.studentId].sakit++;
-      if (att.status === 'Ijin') studentAbsences[att.studentId].izin++;
+    (attendanceStats.by_student || []).forEach(row => {
+      studentAbsences[row.student_id] = {
+        alpha: Number(row.alpa) || 0,
+        sakit: Number(row.sakit) || 0,
+        izin: Number(row.izin) || 0
+      };
     });
 
     for (const studentId in studentAbsences) {

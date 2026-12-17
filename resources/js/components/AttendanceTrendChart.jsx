@@ -14,35 +14,59 @@ const AttendanceTrendChart = ({ externalData = null }) => {
     const processAttendance = (attendanceData) => {
         const attendanceByDate = {}; // { 'YYYY-MM-DD': { date, Hadir, Sakit, ... } }
 
-        attendanceData.forEach(att => {
-            const dateKey = moment(att.date).format('YYYY-MM-DD');
+        // Endpoint /attendances/stats mengirim agregat per tanggal (hadir/sakit/izin/alpa).
+        const isAggregated = Array.isArray(attendanceData)
+            && attendanceData.length > 0
+            && attendanceData[0]
+            && attendanceData[0].hadir !== undefined;
 
-            if (!attendanceByDate[dateKey]) {
+        if (isAggregated) {
+            attendanceData.forEach(row => {
+                const dateKey = moment(row.date).format('YYYY-MM-DD');
+                const Hadir = Number(row.hadir) || 0;
+                const Sakit = Number(row.sakit) || 0;
+                const Ijin = Number(row.izin) || 0;
+                const Alpha = Number(row.alpa) || 0;
                 attendanceByDate[dateKey] = {
                     date: dateKey,
-                    Hadir: 0,
-                    Sakit: 0,
-                    Ijin: 0,
-                    Alpha: 0,
-                    total: 0
+                    Hadir,
+                    Sakit,
+                    Ijin,
+                    Alpha,
+                    total: Hadir + Sakit + Ijin + Alpha
                 };
-            }
+            });
+        } else {
+            attendanceData.forEach(att => {
+                const dateKey = moment(att.date).format('YYYY-MM-DD');
 
-            const status = att.status?.toLowerCase();
-            if (status === 'hadir') {
-                attendanceByDate[dateKey].Hadir++;
-                attendanceByDate[dateKey].total++;
-            } else if (status === 'sakit') {
-                attendanceByDate[dateKey].Sakit++;
-                attendanceByDate[dateKey].total++;
-            } else if (status === 'izin') {
-                attendanceByDate[dateKey].Ijin++;
-                attendanceByDate[dateKey].total++;
-            } else if (status === 'alpa') {
-                attendanceByDate[dateKey].Alpha++;
-                attendanceByDate[dateKey].total++;
-            }
-        });
+                if (!attendanceByDate[dateKey]) {
+                    attendanceByDate[dateKey] = {
+                        date: dateKey,
+                        Hadir: 0,
+                        Sakit: 0,
+                        Ijin: 0,
+                        Alpha: 0,
+                        total: 0
+                    };
+                }
+
+                const status = att.status?.toLowerCase();
+                if (status === 'hadir') {
+                    attendanceByDate[dateKey].Hadir++;
+                    attendanceByDate[dateKey].total++;
+                } else if (status === 'sakit') {
+                    attendanceByDate[dateKey].Sakit++;
+                    attendanceByDate[dateKey].total++;
+                } else if (status === 'izin') {
+                    attendanceByDate[dateKey].Ijin++;
+                    attendanceByDate[dateKey].total++;
+                } else if (status === 'alpa') {
+                    attendanceByDate[dateKey].Alpha++;
+                    attendanceByDate[dateKey].total++;
+                }
+            });
+        }
 
         // Convert to array and sort by date
         let chartData = Object.values(attendanceByDate)
@@ -77,14 +101,13 @@ const AttendanceTrendChart = ({ externalData = null }) => {
 
         const fetchAttendanceTrend = async () => {
             try {
-                const response = await api.get('/attendances', {
+                const response = await api.get('/attendances/stats', {
                     params: {
                         semester: activeSemester,
                         academic_year: academicYear
                     }
                 });
-                const attendanceData = response.data.data || response.data;
-                processAttendance(attendanceData);
+                processAttendance(response.data?.by_date || []);
             } catch (error) {
                 console.error("Error fetching attendance trend:", error);
             } finally {

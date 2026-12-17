@@ -4,6 +4,8 @@ import { useSettings } from '../utils/SettingsContext';
 import { TrendingUp, TrendingDown, Minus, Calendar, BookOpen, ClipboardCheck } from 'lucide-react';
 import moment from 'moment';
 
+const isAttendancePresent = (status) => String(status || '').toLowerCase() === 'hadir';
+
 const TrendIndicator = ({ current, previous, suffix = '%', isInverted = false }) => {
     if (previous === 0 && current === 0) {
         return <span className="text-gray-400 text-xs flex items-center gap-1"><Minus size={14} /> Tidak ada data</span>;
@@ -64,28 +66,44 @@ const AnalyticsOverview = () => {
                 const lastWeekStart = moment().subtract(1, 'week').startOf('week');
                 const lastWeekEnd = moment().subtract(1, 'week').endOf('week');
 
-                // Using params for efficient filtering where possible
-                // But since we need cross-aggregation of this week vs last week, fetching a larger dataset (or all active semester) might be easier if detailed filtering isn't available on API yet.
-                // Assuming standard endpoints:
                 const commonParams = { semester: activeSemester, academic_year: academicYear };
+                const weekRangeParams = {
+                    ...commonParams,
+                    date_start: lastWeekStart.format('YYYY-MM-DD'),
+                    date_end: thisWeekEnd.format('YYYY-MM-DD'),
+                };
 
+                // Attendance memakai endpoint agregat (ringan) agar tidak mengunduh seluruh baris.
+                // Grades/journals dibatasi rentang 2 minggu yang memang dibutuhkan.
                 const [attendanceRes, gradesRes, journalsRes] = await Promise.all([
-                    api.get('/attendances', { params: commonParams }),
-                    api.get('/grades', { params: commonParams }),
-                    api.get('/journals', { params: { ...commonParams, is_implemented: true } })
+                    api.get('/attendances/stats', { params: commonParams }),
+                    api.get('/grades', { params: weekRangeParams }),
+                    api.get('/journals', { params: weekRangeParams })
                 ]);
 
-                // Process Attendance
+                // Process Attendance dari agregat harian
                 const processAttendance = (data, start, end) => {
-                    // Handle both direct array and {data: []} structure
-                    const items = Array.isArray(data) ? data : (data?.data || []);
-                    let total = 0, present = 0;
-                    items.forEach(item => {
+                    const rows = Array.isArray(data?.by_date) ? data.by_date : (Array.isArray(data) ? data : (data?.data || []));
+                    let total = 0;
+                    let present = 0;
+                    rows.forEach(item => {
                         const date = moment(item.date);
-                        if (date.isBetween(start, end, null, '[]')) {
-                            total++;
-                            if (item.status === 'Hadir') present++;
+                        if (!date.isValid() || !date.isBetween(start, end, null, '[]')) return;
+
+                        // Bentuk agregat: {hadir,sakit,izin,alpa}
+                        if (item.hadir !== undefined || item.sakit !== undefined || item.izin !== undefined || item.alpa !== undefined) {
+                            const h = Number(item.hadir || 0);
+                            const s = Number(item.sakit || 0);
+                            const i = Number(item.izin || 0);
+                            const a = Number(item.alpa || 0);
+                            present += h;
+                            total += h + s + i + a;
+                            return;
                         }
+
+                        // Fallback bentuk baris mentah
+                        total++;
+                        if (isAttendancePresent(item.status)) present++;
                     });
                     return total > 0 ? (present / total * 100) : 0;
                 };
@@ -105,13 +123,16 @@ const AnalyticsOverview = () => {
                     return count > 0 ? total / count : 0;
                 };
 
-                // Process Journals
+                // Process Journals (hanya yang terlaksana; backend tidak memfilter is_implemented)
                 const processJournals = (data, start, end) => {
                     const items = Array.isArray(data) ? data : (data?.data || []);
                     let count = 0;
                     items.forEach(item => {
                         const date = moment(item.date);
-                        if (date.isBetween(start, end, null, '[]')) {
+                        const implemented = item.status
+                            ? String(item.status).toLowerCase() === 'terlaksana'
+                            : (item.is_implemented === true || item.is_implemented === 1 || item.isImplemented === true);
+                        if (implemented && date.isBetween(start, end, null, '[]')) {
                             count++;
                         }
                     });

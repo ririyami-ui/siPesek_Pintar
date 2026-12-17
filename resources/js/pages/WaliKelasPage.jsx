@@ -237,6 +237,9 @@ export default function WaliKelasPage() {
           class_id: myClass.id,
           month: selectedMonth,
           year: selectedYear,
+          // Kirim periode aktif agar kop PDF tidak memakai default profil yang stale.
+          semester: activeSemester,
+          academic_year: academicYear,
         },
         responseType: 'blob'
       });

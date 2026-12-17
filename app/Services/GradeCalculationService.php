@@ -33,9 +33,10 @@ class GradeCalculationService
      * @param array|null $subjectIds Optional subject filter (null = semua mapel, [] = kosong/tanpa akses)
      * @param string|null $dateStart Optional start date (YYYY-MM-DD) for the recap period
      * @param string|null $dateEnd Optional end date (YYYY-MM-DD) for the recap period
+     * @param int|null $classId Optional class being recapitulated (for historical students)
      * @return array
      */
-    public function calculateStudentGrades(Student $student, Collection $grades, $semester = null, $academicYear = null, ?array $subjectIds = null, $dateStart = null, $dateEnd = null): array
+    public function calculateStudentGrades(Student $student, Collection $grades, $semester = null, $academicYear = null, ?array $subjectIds = null, $dateStart = null, $dateEnd = null, $classId = null): array
     {
         // 1. Attendance Summary
         $attendanceQuery = Attendance::where('student_id', $student->id);
@@ -89,7 +90,9 @@ class GradeCalculationService
         $infPenalty = ($totalInfractionPoints / 100) * 10;
 
         // 3. Class Agreement (Weights)
-        $agreement = $this->resolveAgreement($student->class_id);
+        // Saat merekap kelas lama, bobot harus berasal dari kelas yang direkap,
+        // bukan dari rombel baru siswa yang sudah pindah.
+        $agreement = $this->resolveAgreement($classId ?? $student->class_id);
         $wk = ($agreement?->knowledge_weight ?? 40) / 100;
         $wp = ($agreement?->practice_weight ?? 60) / 100;
         $wa = ($agreement?->academic_weight ?? 50) / 100;

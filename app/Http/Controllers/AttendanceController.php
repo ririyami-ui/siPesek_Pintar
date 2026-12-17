@@ -41,67 +41,8 @@ class AttendanceController extends Controller
         }
 
         // [SECURITY] Non-admin: hanya lihat absensi mapel yang diampu, kecuali wali kelas
-        $user = auth()->user();
-        if ($user && !$user->isAdmin()) {
-            $isWaliKelas = false;
-            if ($request->filled('class_id')) {
-                $isWaliKelas = \App\Models\SchoolClass::where('id', $request->class_id)
-                    ->where('user_id', $user->id)
-                    ->exists();
-            } elseif ($request->filled('student_id')) {
-                $studentClassId = \App\Models\Student::where('id', $request->student_id)->value('class_id');
-                $isWaliKelas = $studentClassId && \App\Models\SchoolClass::where('id', $studentClassId)
-                    ->where('user_id', $user->id)
-                    ->exists();
-            }
-
-            if (!$isWaliKelas) {
-                $teacher = \App\Models\Teacher::where('auth_user_id', $user->id)->first();
-                if (!$teacher) {
-                    return response()->json(['data' => []]);
-                }
-
-                $assignmentQuery = \App\Models\TeacherAssignment::where('teacher_id', $teacher->id);
-                if ($request->filled('class_id')) {
-                    $assignmentQuery->where('class_id', $request->class_id);
-                }
-
-                $assignments = $assignmentQuery->get();
-                $subjectIds = $assignments->pluck('subject_id')->unique()->toArray();
-                $classIdsGuru = $assignments->pluck('class_id')->unique()->toArray();
-
-                if (empty($subjectIds) && empty($classIdsGuru)) {
-                    return response()->json(['data' => []]);
-                }
-
-                // [KEGIATAN] Guru non-wali hanya melihat mapel yang diampu,
-                // ditambah absen kegiatan (subject_id NULL) pada kelas yang diampu.
-                // [PRE-FILL] include_all_subjects=1: izinkan melihat semua mapel
-                // pada KELAS YANG DIAMPU saja (untuk carry-over jam berikutnya),
-                // tanpa melebar ke kelas lain.
-                $includeAllSubjects = $request->boolean('include_all_subjects');
-                $query->where(function ($q) use ($subjectIds, $classIdsGuru, $request, $includeAllSubjects) {
-                    if ($includeAllSubjects && !empty($classIdsGuru)) {
-                        $q->whereIn('class_id', $classIdsGuru);
-                        return;
-                    }
-                    $hasAny = false;
-                    if (!empty($subjectIds)) {
-                        $q->whereIn('subject_id', $subjectIds);
-                        $hasAny = true;
-                    }
-                    if (!empty($classIdsGuru) && !$request->filled('subject_id')) {
-                        $q->orWhere(function ($sq) use ($classIdsGuru) {
-                            $sq->whereNull('subject_id')
-                               ->whereIn('class_id', $classIdsGuru);
-                        });
-                        $hasAny = true;
-                    }
-                    if (!$hasAny) {
-                        $q->whereRaw('1 = 0');
-                    }
-                });
-            }
+        if (!$this->applyAttendanceAccessScope($query, $request)) {
+            return response()->json(['data' => []]);
         }
 
         $attendances = $query->orderBy('date', 'desc')->get();
@@ -145,31 +86,235 @@ class AttendanceController extends Controller
     }
 
     /**
+     * Ringkasan absensi teragregasi (per tanggal dan per siswa) agar klien tidak
+     * perlu mengunduh seluruh baris absensi. Dipakai dashboard dan analisis dini.
+     */
+    public function stats(Request $request)
+    {
+        $empty = [
+            'totals' => ['hadir' => 0, 'sakit' => 0, 'izin' => 0, 'alpa' => 0],
+            'by_date' => [],
+            'by_student' => [],
+            'date_start' => null,
+            'date_end' => null,
+        ];
+
+        $query = Attendance::query();
+
+        if ($request->filled('class_id')) {
+            $query->where('class_id', $request->class_id);
+        }
+        if ($request->filled('subject_id')) {
+            $query->where('subject_id', $request->subject_id);
+        }
+        if ($request->filled('student_id')) {
+            $query->where('student_id', $request->student_id);
+        }
+
+        // [SECURITY] Batas akses guru non-admin sama dengan daftar absensi.
+        if (!$this->applyAttendanceAccessScope($query, $request)) {
+            return response()->json($empty);
+        }
+
+        [$startDate, $endDate] = $this->resolveAttendanceRange($request);
+        if ($startDate && $endDate) {
+            $query->whereBetween('date', [$startDate, $endDate]);
+        }
+
+        $byDateRows = [];
+        $dateGroups = (clone $query)
+            ->select('date', 'status', DB::raw('count(*) as total'))
+            ->groupBy('date', 'status')
+            ->get();
+        foreach ($dateGroups as $row) {
+            $date = Carbon::parse($row->date)->toDateString();
+            if (!isset($byDateRows[$date])) {
+                $byDateRows[$date] = ['date' => $date, 'hadir' => 0, 'sakit' => 0, 'izin' => 0, 'alpa' => 0];
+            }
+            $status = strtolower((string) $row->status);
+            if (isset($byDateRows[$date][$status])) {
+                $byDateRows[$date][$status] += (int) $row->total;
+            }
+        }
+        ksort($byDateRows);
+
+        $byStudentRows = [];
+        $studentGroups = (clone $query)
+            ->select('student_id', 'status', DB::raw('count(*) as total'))
+            ->groupBy('student_id', 'status')
+            ->get();
+        foreach ($studentGroups as $row) {
+            $studentId = (int) $row->student_id;
+            if (!isset($byStudentRows[$studentId])) {
+                $byStudentRows[$studentId] = ['student_id' => $studentId, 'hadir' => 0, 'sakit' => 0, 'izin' => 0, 'alpa' => 0];
+            }
+            $status = strtolower((string) $row->status);
+            if (isset($byStudentRows[$studentId][$status])) {
+                $byStudentRows[$studentId][$status] += (int) $row->total;
+            }
+        }
+        ksort($byStudentRows);
+
+        $totals = ['hadir' => 0, 'sakit' => 0, 'izin' => 0, 'alpa' => 0];
+        foreach ($byDateRows as $row) {
+            foreach ($totals as $status => $value) {
+                $totals[$status] += $row[$status];
+            }
+        }
+
+        return response()->json([
+            'totals' => $totals,
+            'by_date' => array_values($byDateRows),
+            'by_student' => array_values($byStudentRows),
+            'date_start' => $startDate,
+            'date_end' => $endDate,
+        ]);
+    }
+
+    /**
+     * [SECURITY] Batasi query absensi untuk guru non-admin.
+     * Return false bila pengguna tidak berhak melihat data apa pun.
+     */
+    private function applyAttendanceAccessScope($query, Request $request): bool
+    {
+        $user = auth()->user();
+        if (!$user || $user->isAdmin()) {
+            return true;
+        }
+
+        $isWaliKelas = false;
+        if ($request->filled('class_id')) {
+            $isWaliKelas = \App\Models\SchoolClass::where('id', $request->class_id)
+                ->where('user_id', $user->id)
+                ->exists();
+        } elseif ($request->filled('student_id')) {
+            $studentClassId = \App\Models\Student::where('id', $request->student_id)->value('class_id');
+            $isWaliKelas = $studentClassId && \App\Models\SchoolClass::where('id', $studentClassId)
+                ->where('user_id', $user->id)
+                ->exists();
+        }
+
+        if ($isWaliKelas) {
+            return true;
+        }
+
+        $teacher = \App\Models\Teacher::where('auth_user_id', $user->id)->first();
+        if (!$teacher) {
+            return false;
+        }
+
+        $assignmentQuery = \App\Models\TeacherAssignment::where('teacher_id', $teacher->id);
+        if ($request->filled('class_id')) {
+            $assignmentQuery->where('class_id', $request->class_id);
+        }
+
+        $assignments = $assignmentQuery->get();
+        $subjectIds = $assignments->pluck('subject_id')->unique()->toArray();
+        $classIdsGuru = $assignments->pluck('class_id')->unique()->toArray();
+
+        if (empty($subjectIds) && empty($classIdsGuru)) {
+            return false;
+        }
+
+        // [KEGIATAN] Guru non-wali hanya melihat mapel yang diampu,
+        // ditambah absen kegiatan (subject_id NULL) pada kelas yang diampu.
+        // [PRE-FILL] include_all_subjects=1: izinkan melihat semua mapel
+        // pada KELAS YANG DIAMPU saja (untuk carry-over jam berikutnya),
+        // tanpa melebar ke kelas lain.
+        $includeAllSubjects = $request->boolean('include_all_subjects');
+        $query->where(function ($q) use ($subjectIds, $classIdsGuru, $request, $includeAllSubjects) {
+            if ($includeAllSubjects && !empty($classIdsGuru)) {
+                $q->whereIn('class_id', $classIdsGuru);
+                return;
+            }
+            $hasAny = false;
+            if (!empty($subjectIds)) {
+                $q->whereIn('subject_id', $subjectIds);
+                $hasAny = true;
+            }
+            if (!empty($classIdsGuru) && !$request->filled('subject_id')) {
+                $q->orWhere(function ($sq) use ($classIdsGuru) {
+                    $sq->whereNull('subject_id')
+                       ->whereIn('class_id', $classIdsGuru);
+                });
+                $hasAny = true;
+            }
+            if (!$hasAny) {
+                $q->whereRaw('1 = 0');
+            }
+        });
+
+        return true;
+    }
+
+    /**
+     * Rentang tanggal dari date_start/date_end, atau turunan semester + tahun ajaran
+     * (mengikuti GradeCalculationService). Null bila tidak ada filter.
+     */
+    private function resolveAttendanceRange(Request $request): array
+    {
+        if ($request->filled('date_start') && $request->filled('date_end')) {
+            return [$request->input('date_start'), $request->input('date_end')];
+        }
+
+        $semester = $request->input('semester');
+        $academicYear = $request->input('academic_year');
+        if (!$semester || !$academicYear) {
+            return [null, null];
+        }
+
+        $years = explode('/', $academicYear);
+        $yearStart = (int) ($years[0] ?? date('Y'));
+        $yearEnd = count($years) > 1 ? (int) $years[1] : $yearStart + 1;
+        $startDate = $semester === 'Ganjil' ? "{$yearStart}-07-01" : "{$yearEnd}-01-01";
+        $endDate = $semester === 'Ganjil' ? "{$yearStart}-12-31" : "{$yearEnd}-06-30";
+
+        return [$startDate, $endDate];
+    }
+
+    /**
      * Download attendance as PDF table
      */
     public function downloadPdf(Request $request)
     {
         $classId = $request->input('class_id');
-        $monthParam = $request->input('month');
-        $yearParam = $request->input('year');
+        $monthParam = (int) $request->input('month');
+        $yearParam = (int) $request->input('year');
+        $dateStartParam = $request->input('date_start');
+        $dateEndParam = $request->input('date_end');
 
-        if (!$classId || !$monthParam || !$yearParam) {
-            return response()->json(['message' => 'class_id, month, and year are required'], 400);
+        $hasMonth = $monthParam >= 1 && $monthParam <= 12 && $yearParam >= 2000;
+        $hasRange = !empty($dateStartParam) && !empty($dateEndParam);
+
+        if (!$classId || (!$hasMonth && !$hasRange)) {
+            return response()->json(['message' => 'class_id and (month, year) or (date_start, date_end) are required'], 400);
         }
 
         $user = auth()->user();
-        $profile = \App\Models\UserProfile::where('user_id', $user->id)->first() 
-                   ?? \App\Models\UserProfile::first();
-        
-        $semester = $request->input('semester') ?? ($profile->active_semester ?? 'Ganjil');
-        $academicYear = $profile->academic_year ?? date('Y') . '/' . (date('Y') + 1);
+        // Data sekolah (nama sekolah, kepsek, tahun ajaran) selalu diambil dari
+        // profil admin utama, bukan profil pribadi guru yang bisa kosong.
+        $profile = $this->resolveSchoolProfile($user);
 
-        // Calculate start and end date for the given month and year
-        $startDate = Carbon::create($yearParam, $monthParam, 1)->startOfMonth()->format('Y-m-d');
-        $endDate = Carbon::create($yearParam, $monthParam, 1)->endOfMonth()->format('Y-m-d');
-        
-        // fetch attendances for class in range
-        $attendanceQuery = Attendance::with(['student'])
+        $semester = $request->input('semester') ?? ($profile?->active_semester ?? 'Ganjil');
+        $academicYear = $request->input('academic_year') ?? ($profile?->academic_year ?? date('Y') . '/' . (date('Y') + 1));
+
+        // Tentukan rentang: month/year (default, backward compatible) atau date range.
+        if ($hasMonth) {
+            $periodStart = Carbon::create($yearParam, $monthParam, 1)->startOfMonth();
+            $periodEnd = $periodStart->copy()->endOfMonth();
+        } else {
+            $periodStart = Carbon::parse($dateStartParam)->startOfDay();
+            $periodEnd = Carbon::parse($dateEndParam)->endOfDay();
+            if ($periodEnd->lt($periodStart)) {
+                [$periodStart, $periodEnd] = [$periodEnd, $periodStart];
+            }
+        }
+        $startDate = $periodStart->toDateString();
+        $endDate = $periodEnd->toDateString();
+
+        // fetch attendances for class in range (termasuk siswa yang sudah
+        // soft-deleted agar arsip absensi lama tetap tampil)
+        $attendanceQuery = Attendance::with(['student' => fn ($q) => $q->withTrashed()])
             ->where('class_id', $classId)
             ->whereBetween('date', [$startDate, $endDate]);
 
@@ -199,60 +344,194 @@ class AttendanceController extends Controller
             }
         }
 
-        $attendances = $attendanceQuery->orderBy('date')->get();
+        $attendances = $attendanceQuery->orderBy('date')->orderBy('id')->get();
 
-        // collect unique dates
-        $dates = [];
-        // Generate all dates for the selected month
-        $allDatesInMonth = collect();
-        $currentDate = Carbon::create($yearParam, $monthParam, 1)->startOfMonth();
-        $endDateOfMonth = Carbon::create($yearParam, $monthParam, 1)->endOfMonth();
-        while ($currentDate->lte($endDateOfMonth)) {
-            $allDatesInMonth->push($currentDate->copy());
-            $currentDate->addDay();
-        }
-        $dateObjs = $allDatesInMonth->sortBy(fn($date) => $date->timestamp);
-
-        // group by student
-        $students = [];
-        $summaryMap = []; // student_id -> status -> count
-        $attMap = []; // student_id -> date -> status_code
-        foreach ($attendances as $a) {
-            $sid = $a->student_id;
-            $dateStr = Carbon::parse($a->date)->format('Y-m-d');
-            $students[$sid] = $a->student; 
-            $status = strtolower($a->status);
-            $code = '';
-            if ($status === 'hadir') $code = 'H';
-            elseif ($status === 'sakit') $code = 'S';
-            elseif ($status === 'izin' || $status === 'ijin') $code = 'I';
-            elseif ($status === 'alpa' || $status === 'alpha') $code = 'A';
-            
-            $attMap[$sid][$dateStr] = $code;
-            if ($code) {
-                $summaryMap[$sid][$code] = ($summaryMap[$sid][$code] ?? 0) + 1;
-            }
-        }
-
-        $class = \App\Models\SchoolClass::with('wali')->find($classId);
+        $class = \App\Models\SchoolClass::with(['wali', 'students' => function ($q) {
+            $q->orderBy('absen')->orderBy('name');
+        }])->find($classId);
         if (!$class) {
             return response()->json(['message' => 'Class not found'], 404);
         }
 
+        // Kolom tanggal = hari yang benar-benar memiliki catatan absensi (hari KBM),
+        // sehingga tabel tidak penuh kolom kosong (Minggu/libur/hari mendatang).
+        $dateObjs = $attendances
+            ->pluck('date')
+            ->map(fn ($date) => Carbon::parse($date)->startOfDay())
+            ->unique(fn ($date) => $date->toDateString())
+            ->sortBy(fn ($date) => $date->timestamp)
+            ->values();
+
+        // Daftar siswa = seluruh anggota kelas + siswa yang punya arsip absensi
+        // pada periode ini (mis. siswa mutasi/soft-deleted).
+        $students = $class->students->keyBy('id');
+        foreach ($attendances as $attendance) {
+            if ($attendance->student && !$students->has($attendance->student_id)) {
+                $students->put($attendance->student_id, $attendance->student);
+            }
+        }
+        $students = $students
+            ->sortBy(fn ($student) => [(int) ($student->absen ?? 0), (string) $student->name])
+            ->values();
+
+        $statusCodes = [
+            'hadir' => 'H',
+            'sakit' => 'S',
+            'izin' => 'I',
+            'ijin' => 'I',
+            'alpa' => 'A',
+            'alpha' => 'A',
+        ];
+        // Prioritas status harian mengikuti WaliKelasPage: Hadir > Izin > Sakit > Alpha.
+        $statusPriority = ['H' => 4, 'I' => 3, 'S' => 2, 'A' => 1];
+
+        $attMap = []; // student_id -> tanggal -> kode status harian
+        foreach ($attendances as $attendance) {
+            $code = $statusCodes[strtolower((string) $attendance->status)] ?? null;
+            if (!$code) {
+                continue;
+            }
+
+            $studentId = $attendance->student_id;
+            $dateKey = Carbon::parse($attendance->date)->toDateString();
+            $current = $attMap[$studentId][$dateKey] ?? null;
+
+            if (!$current || $statusPriority[$code] > $statusPriority[$current]) {
+                $attMap[$studentId][$dateKey] = $code;
+            }
+        }
+
+        $buildRecap = function ($dates) use ($students, $attMap) {
+            $dates = collect($dates)->values();
+            $dailyRecap = [];
+            foreach ($dates as $date) {
+                $dailyRecap[$date->toDateString()] = [
+                    'date' => $date,
+                    'H' => 0,
+                    'S' => 0,
+                    'I' => 0,
+                    'A' => 0,
+                ];
+            }
+
+            $summaryMap = [];
+            foreach ($students as $student) {
+                foreach ($dates as $date) {
+                    $dateKey = $date->toDateString();
+                    $code = $attMap[$student->id][$dateKey] ?? null;
+                    if (!$code) {
+                        continue;
+                    }
+                    $summaryMap[$student->id][$code] = ($summaryMap[$student->id][$code] ?? 0) + 1;
+                    $dailyRecap[$dateKey][$code]++;
+                }
+            }
+
+            $totals = ['H' => 0, 'S' => 0, 'I' => 0, 'A' => 0];
+            foreach ($summaryMap as $summary) {
+                foreach ($totals as $code => $value) {
+                    $totals[$code] += $summary[$code] ?? 0;
+                }
+            }
+            $totalRecords = array_sum($totals);
+
+            return [
+                'dates' => $dates,
+                'dailyRecap' => array_values($dailyRecap),
+                'summaryMap' => $summaryMap,
+                'totals' => $totals,
+                'effectiveDays' => $dates->count(),
+                'attendancePercentage' => $totalRecords > 0 ? round(($totals['H'] / $totalRecords) * 100, 1) : 0,
+            ];
+        };
+
+        // Rekap keseluruhan (seluruh rentang).
+        $overall = $buildRecap($dateObjs);
+
+        // Pecah per bulan agar matriks tidak melebar; tiap bulan dapat rekap angka ringkas.
+        $datesByMonth = $dateObjs->groupBy(fn ($date) => $date->format('Y-m'));
+        $monthlyBlocks = [];
+        $monthRecaps = [];
+        foreach ($datesByMonth as $monthKey => $monthDates) {
+            $monthDate = Carbon::createFromFormat('Y-m', $monthKey)->startOfMonth()->locale('id');
+            $recap = $buildRecap($monthDates);
+            $label = $monthDate->translatedFormat('F Y');
+
+            $monthlyBlocks[] = [
+                'key' => $monthKey,
+                'label' => $label,
+                'dates' => $recap['dates'],
+                'dailyRecap' => $recap['dailyRecap'],
+                'summaryMap' => $recap['summaryMap'],
+                'totals' => $recap['totals'],
+                'effectiveDays' => $recap['effectiveDays'],
+                'attendancePercentage' => $recap['attendancePercentage'],
+            ];
+
+            $monthRecaps[] = [
+                'label' => $label,
+                'effectiveDays' => $recap['effectiveDays'],
+                'totals' => $recap['totals'],
+                'attendancePercentage' => $recap['attendancePercentage'],
+            ];
+        }
+
+        $periodLabel = $hasMonth
+            ? $periodStart->copy()->locale('id')->translatedFormat('F Y')
+            : $periodStart->copy()->locale('id')->translatedFormat('d F Y') . ' s.d. ' . $periodEnd->copy()->locale('id')->translatedFormat('d F Y');
+
         $pdf = Pdf::loadView('attendance.pdf', [
-            'schoolName' => $profile->school_name ?? 'Sekolah Pintar',
+            'schoolName' => $profile?->school_name ?? 'Sekolah Pintar',
+            'city' => config('app.city', 'Kota'),
             'academicYear' => $academicYear,
             'semester' => $semester,
             'class' => $class,
-            'period' => Carbon::create($yearParam, $monthParam, 1)->translatedFormat('F Y'),
-            'waliName' => $class->wali?->name ?? auth()->user()->name,
-            'students' => collect($students)->sortBy('absen'),
-            'dates' => $dateObjs,
+            'period' => $periodLabel,
+            'waliName' => $class->wali?->name ?? $user->name,
+            'students' => $students,
             'attMap' => $attMap,
-            'summaryMap' => $summaryMap
+            'overall' => $overall,
+            'monthRecaps' => $monthRecaps,
+            'monthlyBlocks' => $monthlyBlocks,
+            'totalStudents' => $students->count(),
+            'principalName' => $profile?->principalName,
+            'principalNip' => $profile?->principalNip,
         ])->setPaper('a4', 'landscape');
-        
-        return $pdf->download("Rekap_Absensi_{$class->rombel}_" . Carbon::create($yearParam, $monthParam, 1)->translatedFormat('F Y') . ".pdf");
+
+        $safePeriod = str_replace(['/', '\\'], '-', $periodLabel);
+        $fileName = "Rekap_Absensi_{$class->rombel}_{$safePeriod}.pdf";
+
+        return $pdf->download($fileName);
+    }
+
+    /**
+     * Profil sekolah untuk kop PDF. Data sekolah selalu diambil dari profil admin
+     * utama (sama seperti UserProfileController::show) agar guru/wali kelas tetap
+     * mendapat nama sekolah, kepala sekolah, dan tahun ajaran yang benar.
+     */
+    private function resolveSchoolProfile($user)
+    {
+        $adminUserId = \App\Models\User::whereIn('role', ['admin', 'adminer'])
+            ->orderBy('id', 'asc')
+            ->value('id') ?? 1;
+        $adminProfile = \App\Models\UserProfile::where('user_id', $adminUserId)->first();
+        $userProfile = \App\Models\UserProfile::where('user_id', $user->id)->first();
+
+        if ($user->isAdmin()) {
+            return $adminProfile ?? $userProfile;
+        }
+
+        if (!$userProfile) {
+            return $adminProfile;
+        }
+
+        if ($adminProfile) {
+            foreach (['school_name', 'principalName', 'principalNip', 'active_semester', 'academic_year', 'school_days'] as $field) {
+                $userProfile->{$field} = $adminProfile->{$field} ?? $userProfile->{$field};
+            }
+        }
+
+        return $userProfile;
     }
 
     /**

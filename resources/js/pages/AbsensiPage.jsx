@@ -332,7 +332,7 @@ const AbsensiPage = () => {
     // Only auto-refresh in real-time mode AND user tidak sedang edit
     let interval;
     if (!classIdFromUrl && !Object.keys(attendance).length) {
-      interval = setInterval(fetchActiveScheduleAndStudentsAndAttendance, 60000);
+      interval = setInterval(fetchActiveScheduleAndStudentsAndAttendance, 120000);
     }
 
     return () => {
@@ -522,7 +522,7 @@ const AbsensiPage = () => {
         autoSaveTimeout.current = setTimeout(() => {
           toast.success(`Waktu untuk kelas ${scheduleToSave.class} berakhir. Menyimpan absensi...`);
           handleSaveAttendance(scheduleToSave, studentsToSave, attendanceToSave);
-        }, timeUntilEnd);
+        }, Math.min(timeUntilEnd, 4 * 3600 * 1000)); // Batasi maksimal 4 jam agar tidak menyimpan di hari berikutnya yang salah
       }
     }
 

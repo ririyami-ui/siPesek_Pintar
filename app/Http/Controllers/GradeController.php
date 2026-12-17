@@ -47,10 +47,11 @@ class GradeController extends Controller
             $query->where('subject_id', $request->subject_id);
         }
 
-        if ($request->has('semester')) {
+        // filled() dipakai agar nilai kosong ('') tidak menjadi filter yang mengosongkan hasil.
+        if ($request->filled('semester')) {
             $query->where('semester', $request->semester);
         }
-        if ($request->has('academic_year')) {
+        if ($request->filled('academic_year')) {
             $query->where('academic_year', $request->academic_year);
         }
         if ($request->filled('class_id')) {
@@ -283,7 +284,7 @@ class GradeController extends Controller
         if ($request->filled('class_id')) $query->where('class_id', $request->class_id);
         if ($request->filled('subject_id')) $query->where('subject_id', $request->subject_id);
         if ($request->has('type')) $query->where('type', $request->type);
-         if ($request->has('semester')) $query->where('semester', $request->semester);
+         if ($request->filled('semester')) $query->where('semester', $request->semester);
         
         $materials = $query->distinct()->pluck('topic');
         return response()->json($materials);
@@ -410,10 +411,10 @@ class GradeController extends Controller
             }
         }
 
-        if ($request->has('semester')) {
+        if ($request->filled('semester')) {
             $query->where('semester', $request->semester);
         }
-        if ($request->has('academic_year')) {
+        if ($request->filled('academic_year')) {
             $query->where('academic_year', $request->academic_year);
         }
         if ($request->filled('date_start') && $request->filled('date_end')) {
@@ -484,34 +485,54 @@ class GradeController extends Controller
             ->where('user_id', $user->id)
             ->exists();
 
-        $students = Student::where('class_id', $classId)->orderBy('absen')->get();
-        if ($students->isEmpty()) {
-            return response()->json(['summaries' => (object) []]);
-        }
-
-        $query = Grade::query()
-            ->with(['subject'])
-            ->whereIn('student_id', $students->pluck('id'));
+        // Batasi nilai pada kelas yang direkap. Nilai lama tanpa class_id tetap
+        // dihitung untuk siswa yang masih terdaftar di kelas ini.
+        $gradeScope = Grade::query()->where(function ($query) use ($classId) {
+            $query->where('class_id', $classId)->orWhereNull('class_id');
+        });
 
         if ($request->filled('subject_id')) {
-            $query->where('subject_id', $request->subject_id);
+            $gradeScope->where('subject_id', $request->subject_id);
         }
-        if ($request->has('semester')) {
-            $query->where('semester', $request->semester);
+        if ($request->filled('semester')) {
+            $gradeScope->where('semester', $request->semester);
         }
-        if ($request->has('academic_year')) {
-            $query->where('academic_year', $request->academic_year);
+        if ($request->filled('academic_year')) {
+            $gradeScope->where('academic_year', $request->academic_year);
         }
         if ($request->filled('date_start') && $request->filled('date_end')) {
-            $query->whereBetween('date', [$request->date_start, $request->date_end]);
+            $gradeScope->whereBetween('date', [$request->date_start, $request->date_end]);
         }
 
         // [SECURITY] Guru non-wali: hanya nilai yang ia input sendiri.
         if (!$user->isAdmin() && !$isWali) {
-            $query->where('user_id', $user->id);
+            $gradeScope->where('user_id', $user->id);
         }
 
-        $gradesByStudent = $query->orderBy('date', 'desc')->get()->groupBy('student_id');
+        // Sertakan siswa yang sudah pindah rombel tetapi punya nilai pada
+        // kelas/periode ini, agar rekap cetak tidak kehilangan baris.
+        $studentIdsFromGrades = (clone $gradeScope)
+            ->whereNotNull('class_id')
+            ->distinct()
+            ->pluck('student_id');
+
+        $students = Student::where(function ($query) use ($classId, $studentIdsFromGrades) {
+                $query->where('class_id', $classId)
+                    ->orWhereIn('id', $studentIdsFromGrades);
+            })
+            ->orderBy('absen')
+            ->get();
+
+        if ($students->isEmpty()) {
+            return response()->json(['summaries' => (object) []]);
+        }
+
+        $gradesByStudent = (clone $gradeScope)
+            ->with(['subject'])
+            ->whereIn('student_id', $students->pluck('id'))
+            ->orderBy('date', 'desc')
+            ->get()
+            ->groupBy('student_id');
 
         // [SECURITY] Guru non-wali: batasi ringkasan kehadiran ke mapel yang diampu.
         $subjectIds = null;
@@ -537,10 +558,18 @@ class GradeController extends Controller
                 $request->academic_year,
                 $subjectIds,
                 $request->input('date_start'),
-                $request->input('date_end')
+                $request->input('date_end'),
+                $classId
             );
 
             $summaries[$student->id] = [
+                'student'            => [
+                    'id'    => $student->id,
+                    'absen' => $student->absen,
+                    'nisn'  => $student->nisn,
+                    'nis'   => $student->nis,
+                    'name'  => $student->name,
+                ],
                 'by_subject'         => $calculatedData['by_subject'],
                 'total_grades'       => $studentGrades->count(),
                 'weights'            => $calculatedData['weights'],

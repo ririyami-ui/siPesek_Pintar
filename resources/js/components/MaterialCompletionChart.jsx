@@ -15,7 +15,13 @@ const MaterialCompletionChart = ({ externalData = null }) => {
         let tidakTerlaksana = 0;
 
         journals.forEach(journal => {
-            if (journal.is_implemented || journal.isImplemented) {
+            // Backend menyimpan status ('Terlaksana'/'Terlaksana Sebagian'/...), bukan is_implemented.
+            const status = String(journal.status || '').toLowerCase();
+            const implemented = status
+                ? status === 'terlaksana'
+                : (journal.is_implemented === true || journal.is_implemented === 1 || journal.isImplemented === true);
+
+            if (implemented) {
                 terlaksana++;
             } else {
                 tidakTerlaksana++;
