@@ -17,13 +17,25 @@ class PortfolioController extends Controller
         $this->geminiService = $geminiService;
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        $portfolios = Portfolio::where('user_id', Auth::id())
-            ->orderBy('created_at', 'desc')
-            ->get();
-        
-        return response()->json($portfolios);
+        $query = Portfolio::where('user_id', Auth::id());
+
+        if ($request->filled('academic_year')) {
+            $query->where('academic_year', $request->academic_year);
+        }
+
+        if ($request->filled('semester')) {
+            $query->where('semester', $request->semester);
+        }
+
+        if ($request->filled('subject')) {
+            $query->where('subject', $request->subject);
+        }
+
+        $portfolio = $query->orderBy('created_at', 'desc')->first();
+
+        return response()->json(['data' => $portfolio]);
     }
 
     public function generate(Request $request)
@@ -31,14 +43,16 @@ class PortfolioController extends Controller
         $request->validate([
             'academic_year' => 'required|string',
             'semester' => 'required|string',
+            'subject' => 'nullable|string',
         ]);
 
-        // Cari atau buat baru berdasarkan tahun/semester/user
+        // Cari atau buat baru berdasarkan tahun/semester/mapel/user
         $portfolio = Portfolio::updateOrCreate(
             [
                 'user_id' => Auth::id(),
                 'academic_year' => $request->academic_year,
                 'semester' => $request->semester,
+                'subject' => $request->subject,
             ],
             [
                 'content' => $request->existing_chapters ?? [],

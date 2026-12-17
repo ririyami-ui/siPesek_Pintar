@@ -54,6 +54,10 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Portofolio & Kalender Pendidikan
     Route::get('/calendar/effective-weeks', [App\Http\Controllers\Admin\CalendarController::class, 'getEffectiveWeeks']);
+    Route::get('/portfolios', [App\Http\Controllers\Teacher\PortfolioController::class, 'index']);
+    Route::post('/portfolios/generate', [App\Http\Controllers\Teacher\PortfolioController::class, 'generate']);
+    Route::get('/portfolios/{id}', [App\Http\Controllers\Teacher\PortfolioController::class, 'show']);
+    Route::put('/portfolios/{id}', [App\Http\Controllers\Teacher\PortfolioController::class, 'update']);
     Route::middleware(['auth:sanctum', 'admin'])->group(function () {
         Route::get('/grades/balanced-analysis', [App\Http\Controllers\Teacher\GradeAnalysisController::class, 'getBalancedAnalysis']);
         Route::get('/assignments', [App\Http\Controllers\TeacherController::class, 'getAllAssignments']);

@@ -53,10 +53,21 @@ export default function PortfolioPage() {
             setIsLoading(true);
             try {
                 // MySQL via Laravel API
-                const subRes = await api.get('/subjects');
-                const fetchedSub = subRes.data.data || subRes.data || [];
+                const [subRes, teacherRes] = await Promise.all([
+                    api.get('/subjects'),
+                    api.get('/teachers').catch(() => ({ data: { data: [] } }))
+                ]);
+                const allSubjects = subRes.data.data || subRes.data || [];
+                const teachers = teacherRes.data.data || teacherRes.data || [];
+                const currentTeacher = teachers.find(t => t.auth_user_id === user.id) || teachers[0];
+
+                let fetchedSub = allSubjects;
+                if (user?.role === 'teacher' && currentTeacher?.assignments?.length > 0) {
+                    const assignedSubjectIds = new Set(currentTeacher.assignments.map(a => a.subject_id));
+                    fetchedSub = allSubjects.filter(s => assignedSubjectIds.has(s.id));
+                }
                 setSubjects(fetchedSub);
-                
+
                 if (fetchedSub.length > 0 && !selectedSubject) {
                     setSelectedSubject(fetchedSub[0].name);
                 }
@@ -86,15 +97,10 @@ export default function PortfolioPage() {
                         subject: selectedSubject
                     }
                 });
-                if (res.data && res.data.data) {
-                    const rawChapters = res.data.data.content?.chapters || res.data.data.chapters || {};
-                    setChaptersContent(rawChapters);
-                    setPortfolioId(res.data.data.id);
-                } else {
-                    const rawChapters = res.data.content?.chapters || res.data.chapters || {};
-                    setChaptersContent(rawChapters);
-                    setPortfolioId(res.data.id);
-                }
+                const portfolio = res.data?.data || res.data;
+                const rawChapters = portfolio?.content?.chapters || portfolio?.chapters || portfolio?.content || {};
+                setChaptersContent(rawChapters && !Array.isArray(rawChapters) ? rawChapters : {});
+                setPortfolioId(portfolio?.id || null);
             } catch (error) {
                 console.error("Error loading portfolio:", error);
                 setChaptersContent({});
@@ -105,7 +111,8 @@ export default function PortfolioPage() {
         loadPortfolio();
     }, [academicYear, activeSemester, selectedSubject, user]);
 
-    const saveChapter = async (chapId, content, context) => {
+    const saveChapter = async (chapId, content, context, generatedPortfolioId = null) => {
+        const targetPortfolioId = generatedPortfolioId || portfolioId;
         if (!user || !selectedSubject) return;
         try {
             const newChapterData = {
@@ -120,8 +127,8 @@ export default function PortfolioPage() {
                 [chapId]: newChapterData
             };
 
-            if (portfolioId) {
-                await api.put(`/portfolios/${portfolioId}`, {
+            if (targetPortfolioId) {
+                await api.put(`/portfolios/${targetPortfolioId}`, {
                     content: { chapters: updatedChapters }
                 });
                 setChaptersContent(updatedChapters);
@@ -164,12 +171,11 @@ export default function PortfolioPage() {
             const newChapters = { ...chaptersContent };
             delete newChapters[chapId];
 
-            await api.post('/portfolios/save', {
-                academic_year: academicYear,
-                semester: activeSemester,
-                subject: selectedSubject,
-                chapters: newChapters
-            });
+            if (portfolioId) {
+                await api.put(`/portfolios/${portfolioId}`, {
+                    content: { chapters: newChapters }
+                });
+            }
 
             setChaptersContent(newChapters);
             toast.success("Bab berhasil dihapus.");
@@ -258,8 +264,9 @@ export default function PortfolioPage() {
 
         try {
             const context = liveContextData[activeChapter] || await gatherContext(activeChapter) || {};
-            const content = await generatePortfolioChapter(activeChapter, context, user, selectedSubject, chaptersContent);
-            await saveChapter(activeChapter, content, context);
+            const { id, content } = await generatePortfolioChapter(activeChapter, context, user, selectedSubject, chaptersContent);
+            if (id && !portfolioId) setPortfolioId(id);
+            await saveChapter(activeChapter, content, context, id);
             toast.success(`Bab ${activeChapter} berhasil disusun!`, { id: loadingToast });
         } catch (error) {
             console.error("Generation error:", error);

@@ -23,5 +23,8 @@ export const generatePortfolioChapter = async (chapterId, context, userProfile, 
         existing_chapters: existingChapters
     });
 
-    return res.data.content;
+    const chapters = res.data?.content?.chapters || res.data?.content || {};
+    const chapter = chapters[chapterId]?.content ?? chapters[chapterId] ?? '';
+
+    return { id: res.data?.id, content: chapter };
 };

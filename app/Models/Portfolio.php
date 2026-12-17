@@ -14,6 +14,7 @@ class Portfolio extends Model
         'user_id',
         'academic_year',
         'semester',
+        'subject',
         'content',
         'status',
     ];
