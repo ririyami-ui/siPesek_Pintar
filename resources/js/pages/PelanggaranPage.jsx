@@ -13,6 +13,8 @@ const PelanggaranPage = () => {
   const [students, setStudents] = useState([]);
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedStudent, setSelectedStudent] = useState('');
+  const [subjects, setSubjects] = useState([]);
+  const [selectedSubject, setSelectedSubject] = useState('');
   const [infractionType, setInfractionType] = useState('');
   const [infractions, setInfractions] = useState([]);
   const [studentScore, setStudentScore] = useState(100);
@@ -53,6 +55,20 @@ const PelanggaranPage = () => {
     'Merokok': { points: 20, sanction: 'Pemanggilan orang tua & skorsing' },
     'Merusak fasilitas sekolah': { points: 25, sanction: 'Ganti rugi & pemanggilan orang tua' },
   };
+
+  useEffect(() => {
+    const fetchSubjects = async () => {
+      try {
+        const response = await api.get('/subjects');
+        const subjectData = response.data.data || response.data || [];
+        setSubjects(Array.isArray(subjectData) ? subjectData : []);
+      } catch (err) {
+        console.error(err);
+        toast.error('Gagal memuat mata pelajaran');
+      }
+    };
+    fetchSubjects();
+  }, []);
 
   useEffect(() => {
     const fetchClasses = async () => {
@@ -127,7 +143,8 @@ const PelanggaranPage = () => {
       student_id: selectedStudent,
       date: new Date().toISOString(),
       semester: activeSemester,
-      academic_year: academicYear
+      academic_year: academicYear,
+      subject_id: selectedSubject || null
     };
 
     if (infractionType === 'Lainnya') {
@@ -195,7 +212,8 @@ const PelanggaranPage = () => {
           params: {
             student_id: studentId,
             semester: activeSemester,
-            academic_year: academicYear
+            academic_year: academicYear,
+            subject_id: selectedSubject || undefined
           }
         });
         const infractionList = response.data.data || response.data || [];
@@ -231,7 +249,7 @@ const PelanggaranPage = () => {
       setStudentScore(100);
       setAttitude('Sangat Baik');
     }
-  }, [selectedStudent, activeSemester, academicYear]);
+  }, [selectedStudent, selectedSubject, activeSemester, academicYear]);
 
   // --- Management Actions ---
   const handleAddType = async () => {
@@ -336,6 +354,17 @@ const PelanggaranPage = () => {
           <div className="p-3 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600 rounded-xl text-gray-700 dark:text-gray-200 font-medium">
             {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
           </div>
+        </div>
+        <div className="md:col-span-1">
+          <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 ml-1 text-[10px]">Mata Pelajaran</label>
+          <select
+            onChange={(e) => setSelectedSubject(e.target.value)}
+            value={selectedSubject}
+            className="w-full p-3 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl shadow-sm focus:ring-2 focus:ring-red-500 outline-none transition-all dark:text-white font-medium"
+          >
+            <option value="">-- Semua / Tanpa Mapel --</option>
+            {subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+          </select>
         </div>
         <div className="md:col-span-1">
           <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 ml-1 text-[10px]">Kelas</label>
