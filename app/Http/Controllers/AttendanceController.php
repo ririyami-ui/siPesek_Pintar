@@ -29,6 +29,11 @@ class AttendanceController extends Controller
             $query->whereBetween('date', [$request->date_start, $request->date_end]);
         } elseif ($request->filled('date')) {
             $query->whereDate('date', $request->date);
+        } else {
+            [$semesterStart, $semesterEnd] = $this->resolveAttendanceRange($request);
+            if ($semesterStart && $semesterEnd) {
+                $query->whereBetween('date', [$semesterStart, $semesterEnd]);
+            }
         }
 
         if ($request->filled('student_id')) {
