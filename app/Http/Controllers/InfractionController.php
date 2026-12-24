@@ -32,6 +32,9 @@ class InfractionController extends Controller
                 $q->where('class_id', $request->class_id);
             });
         }
+        if ($request->filled('subject_id')) {
+            $query->where('subject_id', $request->subject_id);
+        }
         if ($request->has('date_start') && $request->has('date_end')) {
             $query->whereBetween('date', [$request->date_start, $request->date_end]);
         }
@@ -43,6 +46,7 @@ class InfractionController extends Controller
     {
         $validated = $request->validate([
             'student_id' => 'required|exists:students,id',
+            'subject_id' => 'nullable|exists:subjects,id',
             'date' => 'required|date',
             'points' => 'required|integer',
             'description' => 'nullable|string',
@@ -53,6 +57,8 @@ class InfractionController extends Controller
 
         $infraction = Infraction::create([
             'user_id' => Auth::id(),
+            'student_id' => $validated['student_id'],
+            'subject_id' => $validated['subject_id'],
             ...$validated
         ]);
 
@@ -76,6 +82,7 @@ class InfractionController extends Controller
 
         $validated = $request->validate([
             'student_id' => 'sometimes|required|exists:students,id',
+            'subject_id' => 'sometimes|nullable|exists:subjects,id',
             'date' => 'sometimes|required|date',
             'points' => 'sometimes|required|integer',
             'description' => 'nullable|string',

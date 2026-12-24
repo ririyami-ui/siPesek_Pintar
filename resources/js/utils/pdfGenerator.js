@@ -806,7 +806,7 @@ export const generateClassAgreementPDF = ({ classData, agreementData, userProfil
 };
 
 export const generateViolationRecapPDF = (data, schoolName, startDate, endDate, teacherName, selectedClass, userProfile) => {
-  const doc = new jsPDF();
+  const doc = new jsPDF({orientation: 'landscape'});
 
   // Header
   doc.setFontSize(16);
@@ -822,11 +822,14 @@ export const generateViolationRecapPDF = (data, schoolName, startDate, endDate, 
 
   doc.text(`Kelas: ${selectedClass}`, 20, 50);
 
-  // Prepare table data
-  const tableColumn = ["No. Absen", "NIS", "Nama Siswa", "Jenis Kelamin", "Nilai Sikap", "Deskripsi"];
+  // Prepare table data (add "Tanggal Pelanggaran" column)
+  const tableColumn = ["No. Absen", "NIS", "Nama Siswa", "Jenis Kelamin", "Nilai Sikap", "Deskripsi", "Tanggal Pelanggaran"];
   const tableRows = [];
 
   data.forEach(item => {
+    // Extract all dates from violationsDetail array and format them
+    const dates = item.violationsDetail?.map(v => v.date).filter(Boolean) || [];
+    const formattedDates = dates.map(fmtDate).join(', ');
     const rowData = [
       item.absen,
       item.nis,
@@ -834,6 +837,7 @@ export const generateViolationRecapPDF = (data, schoolName, startDate, endDate, 
       item.gender,
       item.nilaiSikap,
       item.deskripsi,
+      formattedDates,
     ];
     tableRows.push(rowData);
   });
@@ -845,7 +849,7 @@ export const generateViolationRecapPDF = (data, schoolName, startDate, endDate, 
     startY: 70,
     theme: 'grid',
     styles: {
-      fontSize: 8,
+      fontSize: 7,
       cellPadding: 2,
     },
     headStyles: {

@@ -17,16 +17,187 @@ import remarkGfm from 'remark-gfm';
 import html2canvas from 'html2canvas';
 import { useAuth } from '../hooks/useAuth';
 import { formatDateTime } from '../utils/dateUtils';
+import { getSemesterRange } from '../utils/analysis';
+import BSKAP_DATA from '../utils/bskap_2025_intel.json';
+
+const EARLY_WARNING = BSKAP_DATA.standards.early_warning_standards;
+
+const sumberLabel = (url) => {
+    if (String(url).startsWith('/class-agreements')) return 'kesepakatan kelas';
+    return ({
+        '/classes': 'data administrasi kelas',
+        '/students': 'data administrasi siswa',
+        '/teaching-programs': 'program pembelajaran',
+        '/grades/materials': 'daftar materi yang diajarkan',
+        '/journals': 'jurnal mengajar',
+        '/student-tasks': 'data tugas siswa',
+        '/grades': 'data nilai mata pelajaran',
+        '/infractions': 'data pelanggaran siswa',
+        '/attendances/stats': 'rekapitulasi kehadiran',
+        '/student-notes': 'catatan perkembangan siswa',
+    })[url] || 'data pendukung';
+};
+
+const buildNameMap = (list, key = 'name', idKey = 'id') => (list || []).reduce((acc, row) => {
+    const id = row?.[idKey];
+    const value = row?.[key] ?? row?.student?.[key] ?? row?.school_class?.[key];
+    if (id != null && value) acc[id] = value;
+    return acc;
+}, {});
+
+const namaSiswa = (map, id) => map?.[id] || 'nama siswa belum tercatat';
+
+const ringkasNilai = (grades, studentNames, classNames) => {
+    const perKelas = {};
+    const perTopik = {};
+    const perSiswa = {};
+    let total = 0;
+
+    (grades || []).forEach((g) => {
+        const skor = Number(g.score) || 0;
+        total += skor;
+
+        const cid = g.class_id ?? 'tanpa-kelas';
+        if (!perKelas[cid]) perKelas[cid] = { jumlahNilai: 0, totalSkor: 0, rendah: 0 };
+        perKelas[cid].jumlahNilai += 1;
+        perKelas[cid].totalSkor += skor;
+        if (skor < EARLY_WARNING.low_grade_threshold) perKelas[cid].rendah += 1;
+
+        const topik = g.topic || 'Lainnya';
+        if (!perTopik[topik]) perTopik[topik] = { jumlahNilai: 0, totalSkor: 0, rendah: 0 };
+        perTopik[topik].jumlahNilai += 1;
+        perTopik[topik].totalSkor += skor;
+        if (skor < EARLY_WARNING.low_grade_threshold) perTopik[topik].rendah += 1;
+
+        const sid = g.student_id ?? 'tanpa-siswa';
+        if (!perSiswa[sid]) perSiswa[sid] = { jumlahNilai: 0, totalSkor: 0, rendah: 0 };
+        perSiswa[sid].jumlahNilai += 1;
+        perSiswa[sid].totalSkor += skor;
+        if (skor < EARLY_WARNING.low_grade_threshold) perSiswa[sid].rendah += 1;
+    });
+
+    const rata = (v) => v.jumlahNilai ? Math.round(v.totalSkor / v.jumlahNilai) : null;
+    return {
+        jumlahData: (grades || []).length,
+        rataRataKeseluruhan: grades?.length ? Math.round(total / grades.length) : null,
+        ambangPeringatanDini: EARLY_WARNING.low_grade_threshold,
+        perKelas: Object.entries(perKelas).map(([id, v]) => ({
+            kelas: classNames[id] || 'kelas belum tercatat',
+            jumlahNilai: v.jumlahNilai,
+            rataRata: rata(v),
+            jumlahDiBawahAmbang: v.rendah
+        })),
+        perTopik: Object.entries(perTopik).map(([topik, v]) => ({
+            topik,
+            jumlahNilai: v.jumlahNilai,
+            rataRata: rata(v),
+            jumlahDiBawahAmbang: v.rendah
+        })),
+        siswaPerluPerhatian: Object.entries(perSiswa)
+            .filter(([, v]) => v.rendah > 0)
+            .map(([id, v]) => ({
+                siswa: namaSiswa(studentNames, id),
+                jumlahNilai: v.jumlahNilai,
+                rataRata: rata(v),
+                jumlahDiBawahAmbang: v.rendah
+            }))
+            .sort((a, b) => b.jumlahDiBawahAmbang - a.jumlahDiBawahAmbang)
+            .slice(0, 15)
+    };
+};
+
+const ringkasAbsensi = (stats, studentNames) => {
+    const totals = stats?.totals || { hadir: 0, sakit: 0, izin: 0, alpa: 0 };
+    const hadir = totals.hadir || 0;
+    const total = hadir + (totals.sakit || 0) + (totals.izin || 0) + (totals.alpa || 0);
+    const byStudent = (stats?.by_student || []).map((row) => {
+        const tidakHadir = (row.sakit || 0) + (row.izin || 0) + (row.alpa || 0);
+        return {
+            siswa: namaSiswa(studentNames, row.student_id),
+            hadir: row.hadir || 0,
+            sakit: row.sakit || 0,
+            izin: row.izin || 0,
+            alpa: row.alpa || 0,
+            tidakHadir
+        };
+    }).sort((a, b) => b.tidakHadir - a.tidakHadir);
+
+    return {
+        totals,
+        totalCatatan: total,
+        persentaseKehadiran: total ? Math.round((hadir / total) * 100) : null,
+        ambangPeringatanDini: EARLY_WARNING.high_absence_threshold,
+        rentang: { date_start: stats?.date_start ?? null, date_end: stats?.date_end ?? null },
+        siswaPerluPerhatian: byStudent.filter(r => r.tidakHadir >= EARLY_WARNING.high_absence_threshold).slice(0, 15),
+        ringkasanPerSiswa: byStudent.slice(0, 20)
+    };
+};
+
+const ringkasPelanggaran = (list, studentNames) => {
+    const perSiswa = {};
+    (list || []).forEach((p) => {
+        const sid = p.student_id ?? 'tanpa-siswa';
+        if (!perSiswa[sid]) perSiswa[sid] = { jumlah: 0, poin: 0, kategori: [] };
+        perSiswa[sid].jumlah += 1;
+        perSiswa[sid].poin += Number(p.points) || 0;
+        if (p.category) perSiswa[sid].kategori.push(p.category);
+    });
+
+    return {
+        jumlah: (list || []).length,
+        totalPoin: (list || []).reduce((s, p) => s + (Number(p.points) || 0), 0),
+        ambangPoin: EARLY_WARNING.infraction_score_threshold,
+        ringkasanPerSiswa: Object.entries(perSiswa).map(([id, v]) => ({
+            siswa: namaSiswa(studentNames, id),
+            jumlahKasus: v.jumlah,
+            totalPoin: v.poin,
+            kategori: [...new Set(v.kategori)]
+        })).sort((a, b) => b.totalPoin - a.totalPoin).slice(0, 15)
+    };
+};
 
 const CHAPTERS = [
+    { id: 0, title: 'RINGKASAN (ABSTRAK)', icon: <FileText size={20} /> },
     { id: 1, title: 'BAB I: PENDAHULUAN', icon: <Book size={20} /> },
-    { id: 2, title: 'BAB II: PEMETAAN KURIKULUM & TARGET', icon: <FileText size={20} /> },
-    { id: 3, title: 'BAB III: STRATEGI PEMBELAJARAN (PEDAGOGY)', icon: <Zap size={20} /> },
-    { id: 4, title: 'BAB IV: ANALISIS HASIL BELAJAR (MAPEL)', icon: <PieChart size={20} /> },
-    { id: 5, title: 'BAB V: DISIPLIN AKADEMIK & ETIKA', icon: <ShieldCheck size={20} /> },
-    { id: 6, title: 'BAB VI: EVALUASI PERIODE (SWOT)', icon: <Bot size={20} /> },
-    { id: 7, title: 'BAB VII: PENUTUP & REKOMENDASI', icon: <Sparkles size={20} /> },
+    { id: 2, title: 'BAB II: METODE & SUMBER DATA', icon: <FileText size={20} /> },
+    { id: 3, title: 'BAB III: KONTEKS & STRATEGI PEMBELAJARAN', icon: <Zap size={20} /> },
+    { id: 4, title: 'BAB IV: HASIL — PENCAPAIAN MATA PELAJARAN', icon: <PieChart size={20} /> },
+    { id: 5, title: 'BAB V: HASIL — KEHADIRAN & KETIDAKHADIRAN', icon: <ShieldCheck size={20} /> },
+    { id: 6, title: 'BAB VI: HASIL — PERMASALAHAN SISWA & DISIPLIN', icon: <AlertTriangle size={20} /> },
+    { id: 7, title: 'BAB VII: PEMBAHASAN — KEBERHASILAN, KEKURANGAN & KELEMAHAN', icon: <Bot size={20} /> },
+    { id: 8, title: 'BAB VIII: SIMPULAN & RENCANA PERBAIKAN SEMESTER BERIKUTNYA', icon: <Sparkles size={20} /> },
 ];
+
+const sectionLabel = (id) => Number(id) === 0 ? 'Ringkasan' : `Bab ${id}`;
+
+const chapterText = (item) => {
+    if (!item) return '';
+    if (typeof item === 'string') return item;
+    if (typeof item.content === 'string') return item.content;
+    if (item.content?.content) return String(item.content.content);
+    return String(item.content ?? '');
+};
+
+const wordCount = (text) => String(text || '').trim().split(/\s+/).filter(Boolean).length;
+
+const ringkasBabLain = (chapters, currentId) => Object.entries(chapters || {})
+    .filter(([id]) => Number(id) !== Number(currentId))
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([id, item]) => {
+        const text = chapterText(item);
+        const subBab = text.split('\n')
+            .map(line => line.trim())
+            .filter(line => /^#{1,6}\s/.test(line))
+            .slice(0, 15)
+            .map(line => line.replace(/^#{1,6}\s*/, '').trim());
+        return {
+            bab: Number(id),
+            judul: CHAPTERS.find(c => c.id === Number(id))?.title || `Bab ${id}`,
+            jumlahKata: wordCount(text),
+            subBab,
+            cuplikan: text.replace(/\s+/g, ' ').slice(0, 400)
+        };
+    });
 
 export default function PortfolioPage() {
     const { user } = useAuth();
@@ -41,11 +212,15 @@ export default function PortfolioPage() {
     const [userProfile, setUserProfile] = useState(null);
     const [subjects, setSubjects] = useState([]);
     const [selectedSubject, setSelectedSubject] = useState('');
+    const [assignedClassIds, setAssignedClassIds] = useState([]);
     const [portfolioId, setPortfolioId] = useState(null);
     const [fullReportCaptureState, setFullReportCaptureState] = useState(null);
 
     const completedCount = Object.keys(chaptersContent).length;
     const completionPercentage = Math.round((completedCount / CHAPTERS.length) * 100);
+
+    const totalWords = Object.values(chaptersContent).reduce((sum, item) => sum + wordCount(chapterText(item)), 0);
+    const estimatedPages = Math.ceil(totalWords / 400);
 
     useEffect(() => {
         const loadInitialData = async () => {
@@ -65,6 +240,7 @@ export default function PortfolioPage() {
                 if (user?.role === 'teacher' && currentTeacher?.assignments?.length > 0) {
                     const assignedSubjectIds = new Set(currentTeacher.assignments.map(a => a.subject_id));
                     fetchedSub = allSubjects.filter(s => assignedSubjectIds.has(s.id));
+                    setAssignedClassIds([...new Set(currentTeacher.assignments.map(a => a.class_id))]);
                 }
                 setSubjects(fetchedSub);
 
@@ -188,65 +364,284 @@ export default function PortfolioPage() {
     const gatherContext = useCallback(async (chapId) => {
         if (!user) return {};
 
+        const range = getSemesterRange(activeSemester, academicYear);
+        const subjectId = subjects.find(s => s.name === selectedSubject)?.id ?? null;
+        const keterbatasanData = [];
+        if (!subjectId) {
+            keterbatasanData.push('Mata pelajaran yang dipilih belum terdaftar dalam daftar mata pelajaran, sehingga pengambilan data belum dapat dibatasi pada mapel tersebut');
+        }
+        const common = {
+            namaGuru: user.name,
+            sekolah: user.school_name || '',
+            nipGuru: user.nip || '',
+            mataPelajaran: selectedSubject,
+            tahunAjaran: academicYear,
+            semester: activeSemester,
+            periode: range,
+            targetHalamanLaporan: 15,
+            targetHalamanMaksimal: 20,
+            targetKataPerBab: 900,
+            kriteriaPeringatanDini: EARLY_WARNING,
+            konteksBabLain: ringkasBabLain(chaptersContent, chapId)
+        };
+        const sumberData = [];
+
+        const fetchSafe = async (url, params, fallback) => {
+            try {
+                const res = await api.get(url, { params });
+                return res.data?.data ?? res.data ?? fallback;
+            } catch (err) {
+                keterbatasanData.push(`Data ${sumberLabel(url)} tidak dapat diambil`);
+                return fallback;
+            }
+        };
+
+        const catat = (label, data) => {
+            if (Array.isArray(data) ? data.length === 0 : !data) {
+                keterbatasanData.push(`${label} tidak tersedia untuk periode ini`);
+            } else {
+                sumberData.push(label);
+            }
+            return data;
+        };
+
         try {
             switch (chapId) {
                 case 1: { // Pendahuluan
-                    const [classRes, studentRes] = await Promise.all([
-                        api.get('/classes'),
-                        api.get('/students', { params: { all: true } })
-                    ]);
-
-                    const classData = classRes.data.data || classRes.data || [];
-                    const allStudents = studentRes.data.data || studentRes.data || [];
-
-                    const classList = classData.map(cls => ({
+                    const classData = catat('data administrasi kelas', await fetchSafe('/classes', {}, []));
+                    const allStudents = catat('data administrasi siswa', await fetchSafe('/students', { all: true }, []));
+                    const classList = (Array.isArray(classData) ? classData : []).map(cls => ({
                         id: cls.id,
                         name: cls.rombel,
                         studentCount: allStudents.filter(s => s.class_id === cls.id).length
                     }));
 
                     return {
-                        namaGuru: user.name,
-                        sekolah: user.school_name || '',
-                        mataPelajaran: selectedSubject,
-                        tahunAjaran: academicYear,
-                        semester: activeSemester,
+                        ...common,
                         daftarKelas: classList,
-                        totalSiswa: allStudents.length
+                        totalSiswa: allStudents.length,
+                        sumberData,
+                        keterbatasanData
                     };
                 }
-                case 4: { // Hasil Belajar (MySQL)
-                    const res = await api.get('/grades', {
-                        params: {
-                            academic_year: academicYear,
-                            semester: activeSemester,
-                            subject_name: selectedSubject
-                        }
-                    });
-                    const rawData = res.data.data || [];
+                case 2: { // Metode & sumber data
+                    const [classes, students, grades, attendance] = await Promise.all([
+                        fetchSafe('/classes', {}, []),
+                        fetchSafe('/students', { all: true }, []),
+                        fetchSafe('/grades', { academic_year: academicYear, semester: activeSemester, subject_id: subjectId }, []),
+                        fetchSafe('/attendances/stats', { subject_id: subjectId, semester: activeSemester, academic_year: academicYear }, null)
+                    ]);
+                    const classData = catat('data administrasi kelas', classes);
+                    const studentData = catat('data administrasi siswa', students);
+                    const gradeData = catat(`data nilai ${selectedSubject}`, grades);
+                    const attendanceData = catat(`rekapitulasi kehadiran ${selectedSubject}`, attendance);
+                    const daftarSiswa = Array.isArray(studentData) ? studentData : [];
 
-                    const byAssessment = {};
-                    rawData.forEach(d => {
-                        const key = d.topic || 'Lainnya';
-                        if (!byAssessment[key]) byAssessment[key] = { total: 0, count: 0 };
-                        byAssessment[key].total += Number(d.score) || 0;
-                        byAssessment[key].count += 1;
-                    });
-
-                    const rekapPerJenisNilai = Object.entries(byAssessment).map(([name, stats]) => ({
-                        subject: name,
-                        score: Math.round(stats.total / stats.count)
-                    }));
-
-                    return { rekapPerJenisNilai };
+                    return {
+                        ...common,
+                        daftarKelas: (Array.isArray(classData) ? classData : []).map(cls => ({
+                            id: cls.id,
+                            name: cls.rombel,
+                            studentCount: daftarSiswa.filter(s => s.class_id === cls.id).length
+                        })),
+                        totalSiswa: daftarSiswa.length,
+                        instrumen: {
+                            jumlahDataNilai: (Array.isArray(gradeData) ? gradeData : []).length,
+                            rentangKehadiran: {
+                                mulai: attendanceData?.date_start ?? null,
+                                sampai: attendanceData?.date_end ?? null
+                            }
+                        },
+                        sumberData,
+                        keterbatasanData
+                    };
                 }
-                default: return {};
+                case 3: { // Konteks & strategi pembelajaran
+                    const [journals, tasks, programs, materials, agreements] = await Promise.all([
+                        fetchSafe('/journals', { subject_id: subjectId, ...range }, []),
+                        fetchSafe('/student-tasks', { semester: activeSemester, academic_year: academicYear }, []),
+                        fetchSafe('/teaching-programs', { type: 'subject_program', subject_id: subjectId, semester: activeSemester, academic_year: academicYear }, []),
+                        fetchSafe('/grades/materials', { subject_id: subjectId, semester: activeSemester }, []),
+                        Promise.all(assignedClassIds.map(id => fetchSafe(`/class-agreements/${id}`, {}, null)))
+                    ]);
+                    const journalData = catat('jurnal mengajar', journals);
+                    const taskData = catat('data tugas siswa', tasks);
+                    const programData = catat('program pembelajaran', programs);
+                    const materialData = catat('daftar materi yang diajarkan', materials);
+                    const agreementData = catat('kesepakatan kelas', agreements.filter(Boolean));
+
+                    return {
+                        ...common,
+                        jurnal: {
+                            jumlah: journalData.length,
+                            topikTercatat: [...new Set(journalData.map(j => j.topic).filter(Boolean))].slice(0, 30),
+                            contohRefleksi: journalData.slice(0, 5).map(j => ({
+                                tanggal: j.date,
+                                topik: j.topic,
+                                refleksi: j.reflection
+                            }))
+                        },
+                        jumlahTugas: taskData.length,
+                        programPembelajaran: {
+                            jumlah: programData.length,
+                            ringkasan: programData.slice(0, 20).map(p => ({
+                                kelas: p.school_class?.rombel ?? null,
+                                pekanEfektif: p.pekan_efektif,
+                                jpPerMinggu: p.jp_per_week,
+                                totalJam: p.total_effective_hours,
+                                topik: p.topic,
+                                subtopik: p.subtopic
+                            }))
+                        },
+                        materiDiajarkan: materialData,
+                        kesepakatanKelas: agreementData,
+                        sumberData,
+                        keterbatasanData
+                    };
+                }
+                case 4: { // Hasil: pencapaian mata pelajaran
+                    const [grades, students, classes] = await Promise.all([
+                        fetchSafe('/grades', { academic_year: academicYear, semester: activeSemester, subject_id: subjectId }, []),
+                        fetchSafe('/students', { all: true }, []),
+                        fetchSafe('/classes', {}, [])
+                    ]);
+                    const gradeData = catat(`data nilai ${selectedSubject}`, grades);
+                    const studentData = catat('data administrasi siswa', students);
+                    const classData = catat('data administrasi kelas', classes);
+                    const studentNames = { ...buildNameMap(gradeData, 'name', 'student_id'), ...buildNameMap(studentData) };
+                    const classNames = { ...buildNameMap(gradeData, 'rombel', 'class_id'), ...buildNameMap(classData, 'rombel') };
+
+                    return {
+                        ...common,
+                        pencapaianMapel: ringkasNilai(gradeData, studentNames, classNames),
+                        contohNilai: (Array.isArray(gradeData) ? gradeData : []).slice(0, 15).map(g => ({
+                            siswa: namaSiswa(studentNames, g.student_id),
+                            kelas: classNames[g.class_id] || 'kelas belum tercatat',
+                            topik: g.topic || '-',
+                            jenis: g.type || '-',
+                            skor: Number(g.score) || 0,
+                            tanggal: g.date
+                        })),
+                        sumberData,
+                        keterbatasanData
+                    };
+                }
+                case 5: { // Hasil: kehadiran & ketidakhadiran siswa
+                    const [attendance, grades, students] = await Promise.all([
+                        fetchSafe('/attendances/stats', { subject_id: subjectId, semester: activeSemester, academic_year: academicYear }, null),
+                        fetchSafe('/grades', { academic_year: academicYear, semester: activeSemester, subject_id: subjectId }, []),
+                        fetchSafe('/students', { all: true }, [])
+                    ]);
+                    const attendanceData = catat(`rekapitulasi kehadiran ${selectedSubject}`, attendance);
+                    const gradeData = catat(`data nilai ${selectedSubject}`, grades);
+                    const studentData = catat('data administrasi siswa', students);
+                    const studentNames = { ...buildNameMap(gradeData, 'name', 'student_id'), ...buildNameMap(studentData) };
+
+                    return {
+                        ...common,
+                        absensiSiswa: ringkasAbsensi(attendanceData, studentNames),
+                        sumberData,
+                        keterbatasanData
+                    };
+                }
+                case 6: { // Hasil: permasalahan siswa & disiplin
+                    const [infractions, notes, grades, students] = await Promise.all([
+                        fetchSafe('/infractions', { semester: activeSemester, academic_year: academicYear }, []),
+                        fetchSafe('/student-notes', { semester: activeSemester, academic_year: academicYear }, []),
+                        fetchSafe('/grades', { academic_year: academicYear, semester: activeSemester, subject_id: subjectId }, []),
+                        fetchSafe('/students', { all: true }, [])
+                    ]);
+                    keterbatasanData.push('Data pelanggaran dan catatan siswa tidak dipisahkan per mata pelajaran, sehingga angkanya mencakup seluruh kelas yang bersangkutan');
+                    const infractionData = catat('data pelanggaran siswa', infractions);
+                    const noteData = catat('catatan perkembangan siswa', notes);
+                    const gradeData = catat(`data nilai ${selectedSubject}`, grades);
+                    const studentData = catat('data administrasi siswa', students);
+                    const studentNames = { ...buildNameMap(gradeData, 'name', 'student_id'), ...buildNameMap(studentData) };
+                    const nilaiRingkas = ringkasNilai(gradeData, studentNames, {});
+
+                    return {
+                        ...common,
+                        permasalahanSiswa: {
+                            pelanggaran: ringkasPelanggaran(infractionData, studentNames),
+                            catatan: {
+                                jumlah: noteData.length,
+                                contoh: (Array.isArray(noteData) ? noteData : []).slice(0, 10).map(n => ({
+                                    siswa: namaSiswa(studentNames, n.student_id),
+                                    catatan: n.note
+                                }))
+                            },
+                            nilaiDiBawahAmbang: {
+                                ambang: EARLY_WARNING.low_grade_threshold,
+                                jumlahSiswa: nilaiRingkas.siswaPerluPerhatian.length,
+                                daftar: nilaiRingkas.siswaPerluPerhatian
+                            }
+                        },
+                        sumberData,
+                        keterbatasanData
+                    };
+                }
+                case 0: // Ringkasan (abstrak) memakai ringkasan temuan yang sama dengan pembahasan
+                case 7: // Pembahasan: keberhasilan, kekurangan, kelemahan
+                case 8: { // Simpulan & rencana perbaikan semester berikutnya
+                    const [grades, attendance, infractions, notes, journals, students] = await Promise.all([
+                        fetchSafe('/grades', { academic_year: academicYear, semester: activeSemester, subject_id: subjectId }, []),
+                        fetchSafe('/attendances/stats', { subject_id: subjectId, semester: activeSemester, academic_year: academicYear }, null),
+                        fetchSafe('/infractions', { semester: activeSemester, academic_year: academicYear }, []),
+                        fetchSafe('/student-notes', { semester: activeSemester, academic_year: academicYear }, []),
+                        fetchSafe('/journals', { subject_id: subjectId, ...range }, []),
+                        fetchSafe('/students', { all: true }, [])
+                    ]);
+                    keterbatasanData.push('Data pelanggaran dan catatan siswa tidak dipisahkan per mata pelajaran, sehingga angkanya mencakup seluruh kelas yang bersangkutan');
+                    const gradeData = catat(`data nilai ${selectedSubject}`, grades);
+                    const attendanceData = catat(`rekapitulasi kehadiran ${selectedSubject}`, attendance);
+                    const infractionData = catat('data pelanggaran siswa', infractions);
+                    const noteData = catat('catatan perkembangan siswa', notes);
+                    const journalData = catat('jurnal mengajar', journals);
+                    const studentData = catat('data administrasi siswa', students);
+                    const studentNames = { ...buildNameMap(gradeData, 'name', 'student_id'), ...buildNameMap(studentData) };
+                    const pencapaianMapel = ringkasNilai(gradeData, studentNames, {});
+                    const absensiSiswa = ringkasAbsensi(attendanceData, studentNames);
+                    const pelanggaran = ringkasPelanggaran(infractionData, studentNames);
+
+                    return {
+                        ...common,
+                        pencapaianMapel,
+                        absensiSiswa,
+                        permasalahanSiswa: {
+                            pelanggaran,
+                            catatan: {
+                                jumlah: noteData.length,
+                                contoh: (Array.isArray(noteData) ? noteData : []).slice(0, 5).map(n => ({
+                                    siswa: namaSiswa(studentNames, n.student_id),
+                                    catatan: n.note
+                                }))
+                            }
+                        },
+                        kekuranganDanKelemahan: {
+                            rataRataNilai: pencapaianMapel.rataRataKeseluruhan,
+                            jumlahNilaiDiBawahAmbang: pencapaianMapel.perTopik.reduce((s, t) => s + t.jumlahDiBawahAmbang, 0),
+                            siswaPerluPerhatian: pencapaianMapel.siswaPerluPerhatian,
+                            persentaseKehadiran: absensiSiswa.persentaseKehadiran,
+                            siswaAbsenBerulang: absensiSiswa.siswaPerluPerhatian,
+                            jumlahPelanggaran: pelanggaran.jumlah,
+                            totalPoinPelanggaran: pelanggaran.totalPoin,
+                            siswaPoinTinggi: pelanggaran.ringkasanPerSiswa.filter(p => p.totalPoin >= EARLY_WARNING.infraction_score_threshold),
+                            jumlahCatatan: noteData.length,
+                            jumlahJurnal: journalData.length
+                        },
+                        babYangSudahDisusun: Object.keys(chaptersContent),
+                        sumberData,
+                        keterbatasanData
+                    };
+                }
+                default:
+                    return { ...common };
             }
         } catch (err) {
             console.error("Context gather error:", err);
-            return {};
+            return { ...common, keterbatasanData: [...keterbatasanData, 'Sebagian data pendukung belum berhasil dikumpulkan'] };
         }
-    }, [selectedSubject, user, academicYear, activeSemester]);
+    }, [selectedSubject, user, academicYear, activeSemester, subjects, assignedClassIds, chaptersContent]);
 
     useEffect(() => {
         const fetchLiveContext = async () => {
@@ -267,7 +662,7 @@ export default function PortfolioPage() {
             const { id, content } = await generatePortfolioChapter(activeChapter, context, user, selectedSubject, chaptersContent);
             if (id && !portfolioId) setPortfolioId(id);
             await saveChapter(activeChapter, content, context, id);
-            toast.success(`Bab ${activeChapter} berhasil disusun!`, { id: loadingToast });
+            toast.success(`${sectionLabel(activeChapter)} berhasil disusun!`, { id: loadingToast });
         } catch (error) {
             console.error("Generation error:", error);
             toast.error("Gagal menyusun bab.", { id: loadingToast });
@@ -308,6 +703,7 @@ export default function PortfolioPage() {
                         </div>
                         <div className="flex flex-wrap gap-2">
                             <span className="px-3 py-1 bg-white/10 backdrop-blur-md rounded-full text-[10px] font-bold uppercase tracking-wider border border-white/20">TA {academicYear} • SMTR {activeSemester?.toUpperCase()}</span>
+                            <span className="px-3 py-1 bg-white/10 backdrop-blur-md rounded-full text-[10px] font-bold uppercase tracking-wider border border-white/20">{totalWords} kata • ±{estimatedPages} halaman • target 15–20 halaman</span>
                         </div>
                     </div>
                     {/* Subject Selector */}
@@ -347,7 +743,7 @@ export default function PortfolioPage() {
                                     {chap.icon}
                                 </div>
                                 <div className="flex-1">
-                                    <div className="text-[10px] font-black uppercase tracking-widest opacity-60 mb-1">Bab {chap.id}</div>
+                                    <div className="text-[10px] font-black uppercase tracking-widest opacity-60 mb-1">{sectionLabel(chap.id)} • {wordCount(chapterText(chaptersContent[chap.id]))} kata</div>
                                     <div className="font-bold text-sm leading-tight">{chap.title}</div>
                                 </div>
                                 {isDone && (
@@ -382,7 +778,7 @@ export default function PortfolioPage() {
                                     className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-2xl font-bold shadow-lg shadow-indigo-200 hover:scale-105 active:scale-95 transition-all disabled:opacity-50"
                                 >
                                     {isGenerating ? <RefreshCw className="animate-spin" size={20} /> : <Zap size={20} />}
-                                    {chaptersContent[activeChapter] ? 'Susun Ulang dengan AI' : 'Susun Bab dengan AI'}
+                                    {chaptersContent[activeChapter] ? `Susun Ulang ${sectionLabel(activeChapter)}` : Number(activeChapter) === 0 ? 'Susun Ringkasan dengan AI' : 'Susun Bab dengan AI'}
                                 </button>
                             </div>
                         </div>
@@ -401,14 +797,7 @@ export default function PortfolioPage() {
                         <div className="flex-1 prose dark:prose-invert max-w-none">
                             {chaptersContent[activeChapter] ? (
                                 <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                    {(() => {
-                                        const item = chaptersContent[activeChapter];
-                                        if (!item) return '';
-                                        if (typeof item === 'string') return item;
-                                        if (typeof item.content === 'string') return item.content;
-                                        if (item.content?.content) return String(item.content.content);
-                                        return String(item);
-                                    })()}
+                                    {chapterText(chaptersContent[activeChapter])}
                                 </ReactMarkdown>
                             ) : (
                                 <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
@@ -425,6 +814,42 @@ export default function PortfolioPage() {
                     </div>
                 </div>
             </div>
+
+            {confirmDeleteModal.isOpen && (
+                <Modal
+                    size="sm"
+                    centered
+                    onClose={() => setConfirmDeleteModal({ isOpen: false, chapterId: null })}
+                >
+                    <div className="space-y-6 text-center">
+                        <div className="mx-auto w-16 h-16 rounded-full flex items-center justify-center bg-rose-50 text-rose-600">
+                            <AlertTriangle size={28} />
+                        </div>
+                        <div>
+                            <h3 className="text-lg font-black text-gray-800 dark:text-white">
+                                Hapus {sectionLabel(confirmDeleteModal.chapterId)}?
+                            </h3>
+                            <p className="mt-2 text-sm text-gray-500">
+                                Konten bab ini akan dihapus dari laporan. Bab lain tidak akan berubah.
+                            </p>
+                        </div>
+                        <div className="flex gap-3">
+                            <button
+                                onClick={() => setConfirmDeleteModal({ isOpen: false, chapterId: null })}
+                                className="flex-1 px-4 py-3 rounded-2xl border border-gray-200 dark:border-gray-600 font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                onClick={confirmDelete}
+                                className="flex-1 px-4 py-3 rounded-2xl bg-rose-600 text-white font-bold hover:bg-rose-700 transition-colors"
+                            >
+                                Hapus Bab
+                            </button>
+                        </div>
+                    </div>
+                </Modal>
+            )}
         </div>
     );
 }

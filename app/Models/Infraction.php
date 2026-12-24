@@ -12,6 +12,7 @@ class Infraction extends Model
     protected $fillable = [
         'user_id',
         'student_id',
+        'subject_id',
         'date',
         'points',
         'description',

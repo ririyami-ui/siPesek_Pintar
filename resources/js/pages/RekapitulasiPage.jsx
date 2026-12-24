@@ -881,6 +881,7 @@ const RekapitulasiPage = () => {
         api.get('/infractions', {
           params: {
             class_id: selectedViolationClass,
+            subject_id: selectedSubject || undefined,
             date_start: violationStartDate,
             date_end: violationEndDate
           }
@@ -1114,23 +1115,36 @@ const RekapitulasiPage = () => {
                       </div>
                     </div>
                   </div>
-                  <div className="lg:col-span-4 flex gap-2">
-                    <StyledButton onClick={handleApplyFilter} className="flex-1">
+                  <div className="lg:col-span-4 flex flex-wrap gap-2 items-center justify-end">
+                    <StyledButton onClick={handleApplyFilter} className="flex-1 min-w-[120px]">
                       Terapkan Filter
                     </StyledButton>
-                    {attendanceData.length > 0 && (
-                      <div className="flex gap-2">
-                        <StyledButton onClick={handleKehadiranPDFExport} className="bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 border-red-100 dark:border-red-900/30">
-                          <FileDown className="w-5 h-5" />
-                        </StyledButton>
-                        <StyledButton onClick={handleKehadiranExcelExport} className="bg-green-50 text-green-600 hover:bg-green-100 dark:bg-green-900/20 dark:text-green-400 border-green-100 dark:border-green-900/30" title="Unduh Excel (Rangkuman)">
-                          <FileDown className="w-5 h-5" />
-                        </StyledButton>
-                        <StyledButton onClick={handleKehadiranSesiExcelExport} className="bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-400 border-blue-100 dark:border-blue-900/30" title="Unduh Log Sesi Excel (Detail)">
-                          <FileDown className="w-5 h-5" /> Sesi
-                        </StyledButton>
-                      </div>
-                    )}
+                    <div className="flex gap-2">
+                      <StyledButton 
+                        onClick={handleKehadiranPDFExport} 
+                        disabled={attendanceData.length === 0}
+                        className={`bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 border-red-100 dark:border-red-900/30 ${attendanceData.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        title="Unduh PDF"
+                      >
+                        <FileDown className="w-5 h-5" /> PDF
+                      </StyledButton>
+                      <StyledButton 
+                        onClick={handleKehadiranExcelExport} 
+                        disabled={attendanceData.length === 0}
+                        className={`bg-green-50 text-green-600 hover:bg-green-100 dark:bg-green-900/20 dark:text-green-400 border-green-100 dark:border-green-900/30 ${attendanceData.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`} 
+                        title="Unduh Excel (Rangkuman)"
+                      >
+                        <FileDown className="w-5 h-5" /> Excel
+                      </StyledButton>
+                      <StyledButton 
+                        onClick={handleKehadiranSesiExcelExport} 
+                        disabled={rawAttendanceLogs.length === 0}
+                        className={`bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-400 border-blue-100 dark:border-blue-900/30 ${rawAttendanceLogs.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`} 
+                        title="Unduh Log Sesi Excel (Detail)"
+                      >
+                        <FileDown className="w-5 h-5" /> Sesi
+                      </StyledButton>
+                    </div>
                   </div>
                 </div>
                 <div className="mt-4">
@@ -1327,20 +1341,24 @@ const RekapitulasiPage = () => {
                     <QuickDateFilter onSelect={(start, end) => { setJurnalStartDate(start); setJurnalEndDate(end); }} />
                   </div>
 
-                  <div className="flex gap-2 w-full sm:w-auto justify-end">
+                  <div className="flex flex-wrap gap-2 w-full sm:w-auto justify-end items-center">
                     <StyledButton onClick={handleShowJurnal} className="px-6">
                       Tampilkan Data
                     </StyledButton>
-                    {jurnalData.length > 0 && (
-                      <>
-                        <StyledButton onClick={handleJurnalExport} className="bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-900/20 border-red-100 dark:border-red-900/30 gap-2 px-3">
-                          <FileDown className="w-4 h-4" /> PDF
-                        </StyledButton>
-                        <StyledButton onClick={handleJurnalWordExport} className="bg-green-50 text-green-600 hover:bg-green-100 dark:bg-green-900/20 border-green-100 dark:border-green-900/30 gap-2 px-3">
-                          <FileDown className="w-4 h-4" /> Word
-                        </StyledButton>
-                      </>
-                    )}
+                    <StyledButton 
+                      onClick={handleJurnalExport} 
+                      disabled={jurnalData.length === 0}
+                      className={`bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-900/20 border-red-100 dark:border-red-900/30 gap-2 px-3 ${jurnalData.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    >
+                      <FileDown className="w-4 h-4" /> PDF
+                    </StyledButton>
+                    <StyledButton 
+                      onClick={handleJurnalWordExport} 
+                      disabled={jurnalData.length === 0}
+                      className={`bg-green-50 text-green-600 hover:bg-green-100 dark:bg-green-900/20 border-green-100 dark:border-green-900/30 gap-2 px-3 ${jurnalData.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    >
+                      <FileDown className="w-4 h-4" /> Word
+                    </StyledButton>
                   </div>
                 </div>
               </div>
@@ -1449,20 +1467,26 @@ const RekapitulasiPage = () => {
                     />
                   </div>
                 </div>
-                <div className="mt-6 flex gap-2">
-                  <StyledButton onClick={handleApplyNilaiFilter} className="flex-1">
+                <div className="mt-6 flex flex-wrap gap-2 items-center">
+                  <StyledButton onClick={handleApplyNilaiFilter} className="flex-1 min-w-[120px]">
                     Terapkan Filter
                   </StyledButton>
-                  {nilaiData.length > 0 && (
-                    <div className="flex gap-2">
-                      <StyledButton onClick={handleNilaiPDFExport} className="bg-red-50 text-red-600 hover:bg-red-100">
-                        <FileDown className="w-5 h-5" />
-                      </StyledButton>
-                      <StyledButton onClick={handleNilaiExcelExport} className="bg-green-50 text-green-600 hover:bg-green-100">
-                        <FileDown className="w-5 h-5" />
-                      </StyledButton>
-                    </div>
-                  )}
+                  <StyledButton 
+                    onClick={handleNilaiPDFExport} 
+                    disabled={nilaiData.length === 0}
+                    className={`bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 border-red-100 dark:border-red-900/30 ${nilaiData.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    title="Unduh PDF"
+                  >
+                    <FileDown className="w-5 h-5" /> PDF
+                  </StyledButton>
+                  <StyledButton 
+                    onClick={handleNilaiExcelExport} 
+                    disabled={nilaiData.length === 0}
+                    className={`bg-green-50 text-green-600 hover:bg-green-100 dark:bg-green-900/20 dark:text-green-400 border-green-100 dark:border-green-900/30 ${nilaiData.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    title="Unduh Excel"
+                  >
+                    <FileDown className="w-5 h-5" /> Excel
+                  </StyledButton>
                 </div>
                 <div className="mt-4">
                   <QuickDateFilter onSelect={(start, end) => { setNilaiStartDate(start); setNilaiEndDate(end); }} />
@@ -1553,12 +1577,19 @@ const RekapitulasiPage = () => {
           {activeTab === 'pelanggaran' && (
             <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
               <div className="bg-white dark:bg-surface-dark rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-end">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-6 items-end">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Pilih Kelas</label>
                     <StyledSelect value={selectedViolationClass} onChange={(e) => setSelectedViolationClass(e.target.value)}>
                       <option value="">-- Pilih Kelas --</option>
                       {classes.map(c => <option key={c.id} value={c.id}>{c.rombel}</option>)}
+                    </StyledSelect>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Mata Pelajaran</label>
+                    <StyledSelect value={selectedSubject} onChange={(e) => setSelectedSubject(e.target.value)}>
+                      <option value="">-- Semua Mata Pelajaran --</option>
+                      {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                     </StyledSelect>
                   </div>
                   <div>
@@ -1569,20 +1600,28 @@ const RekapitulasiPage = () => {
                       <StyledInput type="date" value={violationEndDate} onChange={(e) => setViolationEndDate(e.target.value)} />
                     </div>
                   </div>
-                  <div className="flex gap-2">
-                    <StyledButton onClick={handleApplyViolationFilter} className="flex-1">
+                  <div className="flex flex-wrap gap-2 items-center md:justify-end">
+                    <StyledButton onClick={handleApplyViolationFilter} className="flex-1 min-w-[120px]">
                       Filter
                     </StyledButton>
-                    {violationData.length > 0 && (
-                      <div className="flex gap-2">
-                        <StyledButton onClick={handleViolationPDFExport} className="bg-red-50 text-red-600 hover:bg-red-100">
-                          <FileDown className="w-5 h-5" />
-                        </StyledButton>
-                        <StyledButton onClick={handleViolationExcelExport} className="bg-green-50 text-green-600 hover:bg-green-100">
-                          <FileDown className="w-5 h-5" />
-                        </StyledButton>
-                      </div>
-                    )}
+                    <div className="flex gap-2">
+                      <StyledButton 
+                        onClick={handleViolationPDFExport} 
+                        disabled={violationData.length === 0}
+                        className={`bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 border-red-100 dark:border-red-900/30 ${violationData.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        title="Unduh PDF"
+                      >
+                        <FileDown className="w-5 h-5" /> PDF
+                      </StyledButton>
+                      <StyledButton 
+                        onClick={handleViolationExcelExport} 
+                        disabled={violationData.length === 0}
+                        className={`bg-green-50 text-green-600 hover:bg-green-100 dark:bg-green-900/20 dark:text-green-400 border-green-100 dark:border-green-900/30 ${violationData.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        title="Unduh Excel"
+                      >
+                        <FileDown className="w-5 h-5" /> Excel
+                      </StyledButton>
+                    </div>
                   </div>
                 </div>
                 <div className="mt-4">

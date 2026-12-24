@@ -127,7 +127,8 @@ const PelanggaranPage = () => {
       student_id: selectedStudent,
       date: new Date().toISOString(),
       semester: activeSemester,
-      academic_year: academicYear
+      academic_year: academicYear,
+      subject_id: selectedSubject
     };
 
     if (infractionType === 'Lainnya') {

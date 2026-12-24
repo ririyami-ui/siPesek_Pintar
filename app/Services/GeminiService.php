@@ -106,7 +106,7 @@ class GeminiService
      * Unified core method to call Gemini API with robust retry logic
      * Supports both simple strings and structured content (history/parts)
      */
-    public function callGeminiApi($promptOrContents, string $modelOverride = null, int $maxTokens = 4096, float $temperature = 0.7, ?string $systemInstruction = null, bool $isJson = false, string $apiKeyOverride = ''): ?string
+    public function callGeminiApi($promptOrContents, string $modelOverride = null, int $maxTokens = 4096, float $temperature = 0.7, ?string $systemInstruction = null, bool $isJson = false, string $apiKeyOverride = '', ?string &$finishReason = null): ?string
     {
         // Resolve settings here instead of constructor to ensure auth() is ready
         $this->resolveSettings();
@@ -173,6 +173,7 @@ class GeminiService
 
                 if ($response->successful()) {
                     $data = $response->json();
+                    $finishReason = $data['candidates'][0]['finishReason'] ?? null;
                     // Model thinking dapat mengembalikan part thought sebelum jawaban.
                     // Ambil text terakhir yang bukan thought agar tidak membaca summary/signatura.
                     $parts = $data['candidates'][0]['content']['parts'] ?? [];
@@ -309,7 +310,12 @@ class GeminiService
     {
         $prompt = $this->buildPortfolioPrompt($data);
         $systemInstruction = "Anda adalah Smartty, asisten AI profesional buatan Bapak Ririyami, S.Kom. Gunakan gaya bahasa santai tapi profesional (Deep Learning BSKAP 2025). JANGAN gunakan sapaan pembuka/penutup, langsung berikan konten Markdown formal untuk isi bab portofolio.";
-        return $this->callGeminiApi($prompt, null, 4096, 0.8, $systemInstruction);
+        $finishReason = null;
+        $content = $this->callGeminiApi($prompt, null, 8192, 0.8, $systemInstruction, false, '', $finishReason);
+        if ($finishReason === 'MAX_TOKENS') {
+            throw new GeminiException('Bab ini terpotong karena batas panjang respons AI. Silakan susun ulang; sistem sudah menggunakan batas panjang yang lebih besar.');
+        }
+        return $content;
     }
 
     /**
@@ -422,24 +428,97 @@ class GeminiService
     private function buildPortfolioPrompt(array $data): string
     {
         $chapterTitles = [
+            0 => 'RINGKASAN (ABSTRAK)',
             1 => 'BAB I: PENDAHULUAN',
-            2 => 'BAB II: PEMETAAN KURIKULUM & TARGET',
-            3 => 'BAB III: STRATEGI PEMBELAJARAN (PEDAGOGY)',
-            4 => 'BAB IV: ANALISIS HASIL BELAJAR (MAPEL)',
-            5 => 'BAB V: DISIPLIN AKADEMIK & ETIKA',
-            6 => 'BAB VI: EVALUASI PERIODE (SWOT)',
-            7 => 'BAB VII: PENUTUP & REKOMENDASI'
+            2 => 'BAB II: METODE & SUMBER DATA',
+            3 => 'BAB III: KONTEKS & STRATEGI PEMBELAJARAN',
+            4 => 'BAB IV: HASIL — PENCAPAIAN MATA PELAJARAN',
+            5 => 'BAB V: HASIL — KEHADIRAN & KETIDAKHADIRAN',
+            6 => 'BAB VI: HASIL — PERMASALAHAN SISWA & DISIPLIN',
+            7 => 'BAB VII: PEMBAHASAN — KEBERHASILAN, KEKURANGAN & KELEMAHAN',
+            8 => 'BAB VIII: SIMPULAN & RENCANA PERBAIKAN SEMESTER BERIKUTNYA'
         ];
+
+        $focusInstructions = [
+            0 => 'RINGKASAN TERSTRUKTUR: latar belakang, tujuan, metode ringkas, temuan utama, kesimpulan, dan keterbatasan.',
+            1 => 'FOKUS UTAMA (IMRaD Introduction): konteks dan signifikansi masalah, tujuan pelaporan, identitas guru, mata pelajaran, tahun ajaran, semester, serta ruang lingkup kelas dan siswa. Jangan memuat angka hasil rinci milik Bab IV–VI.',
+            2 => 'FOKUS UTAMA (IMRaD Methods + SQUIRE-EDU): desain dan setting pelaporan, partisipan/siswa, instrumen serta ukuran yang dipakai, kriteria ambang, batas replikasi, dan keterbatasan data. Sebutkan dengan bahasa sederhana bahwa laporan disusun dengan bantuan asisten AI Smartty; seluruh angka berasal dari data sekolah yang tercantum di konteks.',
+            3 => 'FOKUS UTAMA (intervensi): konteks kurikulum dan strategi yang benar-benar tercatat untuk mata pelajaran ini (program pembelajaran, materi, kesepakatan kelas, jurnal, tugas).',
+            4 => 'FOKUS UTAMA (IMRaD Results): sajikan temuan pencapaianMapel dan contohNilai sebagai FAKTA. Sertakan angka absolut di samping setiap persentase. Tabel per kelas dan per topik wajib bila tersedia. Jangan menginterpretasi atau memberi rekomendasi di bab ini — itu milik Bab VII.',
+            5 => 'FOKUS UTAMA (IMRaD Results): sajikan absensiSiswa sebagai FAKTA — angka absolut hadir/sakit/izin/alpa, persentase kehadiran, dan rincian siswa dengan ketidakhadiran berulang. Jangan menginterpretasi atau menyarankan tindakan di bab ini.',
+            6 => 'FOKUS UTAMA (IMRaD Results): sajikan permasalahanSiswa sebagai FAKTA — jumlah dan poin pelanggaran, catatan siswa, serta daftar nilai di bawah ambang. Nyatakan cakupan lintas mata pelajaran bila berlaku. Jangan menginterpretasi di bab ini.',
+            7 => 'FOKUS UTAMA (IMRaD Discussion): ringkas temuan utama TANPA mengulang angka dan tabel rinci Bab IV–VI. Jelaskan keberhasilan, kekurangan, dan kelemahan beserta interpretasinya, keterbatasan data, serta implikasinya bagi praktik pembelajaran. Bedakan secara tegas Fakta dan Interpretasi.',
+            8 => 'FOKUS UTAMA (Conclusion + SQUIRE-EDU): simpulkan yang menjawab tujuan Bab I, lalu susun rencana perbaikan semester berikutnya — tujuan, tindakan spesifik, indikator keberhasilan yang terukur dari data yang tersedia, jadwal pemantauan, dan penutup.',
+        ];
+
+        $subBabInstructions = [
+            0 => 'Latar Belakang; Tujuan; Metode Ringkas; Temuan Utama; Kesimpulan; Keterbatasan',
+            1 => 'Konteks dan Signifikansi Pelaporan; Tujuan dan Fokus Pelaporan; Identitas Guru, Mata Pelajaran, dan Periode; Ruang Lingkup Kelas dan Siswa; Sistematika Penyajian Laporan; Hubungan Bab Awal dengan Bab Lain',
+            2 => 'Desain dan Ruang Lingkup Pelaporan; Setting Sekolah dan Kelas; Partisipan dan Cakupan Siswa; Instrumen dan Ukuran yang Dipakai; Kriteria Ambang dan Penentuan Temuan; Keterbatasan Data dan Catatan Penggunaan Asisten AI',
+            3 => 'Landasan Kurikulum yang Digunakan; Pemetaan Materi dan Komponen Inti; Target Ketercapaian dan Beban Mengajar; Kesepakatan Kelas sebagai Acuan; Jejak Proses dari Jurnal dan Tugas; Penyesuaian Strategi di Lapangan',
+            4 => 'Instrumen Penilaian dan Sumber Angka; Profil Nilai Keseluruhan; Pencapaian per Kelas; Pencapaian per Materi atau Topik; Siswa di Bawah Ambang Ketercapaian; Rekapitulasi Angka Tanpa Interpretasi',
+            5 => 'Sumber Rekapitulasi Kehadiran; Gambaran Kehadiran Keseluruhan; Rekapitulasi per Jenis Ketidakhadiran; Siswa dengan Ketidakhadiran Berulang; Rincian Kehadiran per Siswa; Batas Cakupan Data Kehadiran',
+            6 => 'Sumber Data Permasalahan; Gambaran Pelanggaran dan Poin; Catatan Perkembangan Siswa; Nilai di Bawah Ambang sebagai Permasalahan; Rincian Siswa yang Perlu Perhatian; Cakupan Lintas Mapel dan Batas Data',
+            7 => 'Ringkasan Temuan Utama; Keberhasilan yang Terbukti dari Data; Kekurangan pada Pencapaian dan Kehadiran; Kekurangan pada Proses Pembelajaran; Keterbatasan dan Validitas Temuan; Implikasi bagi Praktik Pembelajaran',
+            8 => 'Penutup atas Tujuan Pelaporan; Tujuan dan Sasaran Perbaikan; Program Perbaikan Semester Berikutnya; Indikator Keberhasilan yang Terukur; Jadwal Pelaksanaan dan Pemantauan; Penutup',
+        ];
+        $roman = [1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI', 7 => 'VII', 8 => 'VIII'];
 
         $title = $chapterTitles[$data['chapter_id']] ?? 'Laporan Portofolio';
         $context = json_encode($data['context'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        $focus = $focusInstructions[$data['chapter_id']] ?? 'Pastikan seluruh uraian terbatas pada mata pelajaran yang ditentukan di konteks.';
+        $subBab = $subBabInstructions[$data['chapter_id']] ?? 'Gunakan sub-bab yang sesuai dengan judul bab ini.';
+        $nomorBab = $roman[$data['chapter_id']] ?? (string) $data['chapter_id'];
+
+        if ((int) $data['chapter_id'] === 0) {
+            return "Susunlah RINGKASAN (ABSTRAK) terstruktur untuk Laporan Portofolio Akademik Guru ini.\n\n" .
+                   "DATA KONTEKS:\n{$context}\n\n" .
+                   "FORMAT WAJIB (abstract terstruktur):\n" .
+                   "- Gunakan tepat enam heading Markdown berikut secara berurutan: ## Latar Belakang, ## Tujuan, ## Metode Ringkas, ## Temuan Utama, ## Kesimpulan, ## Keterbatasan.\n" .
+                   "- Panjang total seluruh ringkasan 200–250 kata; jangan melebihi 300 kata.\n" .
+                   "- Temuan Utama memuat angka absolut dan persentase paling penting dari konteks, tanpa tabel.\n" .
+                   "- Kesimpulan singkat menjawab tujuan dan tidak menjanjikan hasil yang belum ada datanya.\n" .
+                   "- Keterbatasan hanya mencantumkan keterbatasan yang benar-benar ada di keterbatasanData; bila tidak ada, nyatakan bahwa tidak ada keterbatasan data yang tercatat.\n" .
+                   "- Metode Ringkas menyebutkan dengan bahasa sederhana bahwa laporan disusun dengan bantuan asisten AI Smartty dan seluruh angka bersumber dari data sekolah pada konteks.\n" .
+                   "- Gunakan istilah, ejaan, nama guru, nama mata pelajaran, tahun ajaran, semester, dan angka yang SAMA PERSIS dengan konteks serta konteksBabLain.\n" .
+                   "- JANGAN menampilkan notasi teknis, endpoint, field sistem, atau penanda numerik siswa seperti 'Siswa #1'.\n" .
+                   "- Akhiri dengan kalimat lengkap; jangan memotong di tengah kalimat.\n\n" .
+                   "HASILKAN HANYA RINGKASAN (ABSTRAK):";
+        }
 
         return "Susunlah konten untuk {$title} dalam sebuah Laporan Portofolio Akademik Guru.\n\n" .
                "DATA KONTEKS GURU & KELAS:\n{$context}\n\n" .
+               "STANDAR KELENGKAPAN LAPORAN:\n" .
+               "- Bab ini adalah bagian dari laporan 8 bab ditambah satu ringkasan terstruktur, ditargetkan 15–20 halaman A4 secara keseluruhan. Jangan melebihi 20 halaman.\n" .
+               "- Panjang bab ini ±900 kata (kisaran 800–1.000 kata). Kembangkan analisis, jangan berhenti pada ringkasan singkat.\n" .
+               "- Susun bab ini menjadi tepat 6 sub-bab berurutan. Awali setiap sub-bab dengan heading Markdown berformat persis '## {$nomorBab}.1 Judul', '## {$nomorBab}.2 Judul', sampai '## {$nomorBab}.6 Judul', dengan judul yang diambil dari daftar ini: {$subBab}.\n" .
+               "- Jangan menambah, mengurangi, mengganti, atau mengulang judul sub-bab. Setiap heading '## {$nomorBab}.N' wajib diikuti minimal satu paragraf uraian lengkap, bukan hanya daftar pendek.\n" .
+               "- Jangan memakai judul sub-bab generik yang sama di semua bab (seperti 'Ringkasan Eksekutif Bab', 'Data & Metode', 'Temuan', 'Analisis', 'Implikasi & Rekomendasi', 'Keterbatasan & Transparansi').\n" .
+               "- Akhiri sub-bab terakhir ({$nomorBab}.6) dengan satu paragraf penutup yang menyimpulkan bab ini, sehingga bab berakhir dengan kalimat lengkap.\n" .
+               "- Jangan mengakhiri respons di tengah tabel, daftar, atau kalimat yang belum selesai. Tutup setiap tabel dan akhiri setiap paragraf dengan tanda baca.\n" .
+               "- FUNGSI IMRaD: Bab I menjelaskan mengapa, Bab II–III menjelaskan bagaimana, Bab IV–VI menyajikan FAKTA apa yang ditemukan, Bab VII menjelaskan apa artinya (INTERPRETASI), Bab VIII menjelaskan apa yang dilakukan berikutnya. Jangan menulis Bab IV–VI seperti Bab VII, dan sebaliknya.\n" .
+               "- Bab IV–VI wajib menyertakan angka absolut di samping setiap persentase dan menaruh rincian pada tabel, bukan mengulangnya di narasi.\n" .
+               "- Bab VII tidak boleh mengulang angka atau tabel rinci dari Bab IV–VI; cukup merujuk dan menginterpretasi.\n" .
+               "- Khusus Bab II, sertakan catatan singkat dengan bahasa sederhana bahwa laporan disusun dengan bantuan asisten AI Smartty dan seluruh angka bersumber dari data sekolah pada konteks.\n" .
+               "- Sertakan tabel untuk data numerik dan rincian per kelas/materi bila tersedia.\n" .
+               "- Gunakan bahasa laporan formal untuk atasan. JANGAN menampilkan notasi teknis, nama endpoint, atau field sistem (misalnya /classes, /students, /grades, subject_id, API, basis data sistem). Sebut sumber data dengan istilah administrasi sekolah yang wajar.\n" .
+               "- Jangan menampilkan penanda numerik seperti 'Siswa #1' atau 'name #1'. Jika nama siswa tidak tersedia, tulis 'nama siswa belum tercatat' disertai NIS bila ada.\n" .
+               "- Isi bab harus membahas substansi mata pelajaran, bukan penjelasan tentang sumber data atau cara kerja sistem.\n\n" .
+               "KEJUJURAN & TRANSPARANSI:\n" .
+               "- Gunakan HANYA angka, nama, tanggal, dan fakta yang ada di DATA KONTEKS. Jangan mengarang data.\n" .
+               "- Jika konteks memuat keterbatasanData, nyatakan eksplisit: 'Data tidak tersedia: ...' pada sub-bab yang membahas batas atau validitas data.\n" .
+               "- Sub-bab keterbatasan hanya mencantumkan keterbatasan yang benar-benar ada. Jangan menulis kalimat pembelaan umum seperti 'tanpa manipulasi atau estimasi buatan'.\n" .
+               "- Bedakan secara tegas Fakta (dari data) dan Interpretasi (analisis Anda).\n" .
+               "- Cantumkan sumberData dan periode pada sub-bab yang membahas instrumen, sumber, atau metode.\n\n" .
+               "KONSISTENSI ANTAR BAB:\n" .
+               "- Konteks memuat konteksBabLain, yaitu ringkasan bab yang sudah disusun. Gunakan istilah, ejaan, nama guru, nama mata pelajaran, tahun ajaran, semester, dan angka yang SAMA PERSIS dengan bab lain. Jika data yang sama muncul kembali, jangan menuliskannya dengan angka atau nama yang berbeda.\n" .
+               "- Jangan memakai judul sub-bab yang sama persis dengan sub-bab bab lain. Setiap bab memiliki struktur khas sesuai fungsinya.\n" .
+               "- Bila bab lain sudah membahas suatu temuan, bab ini cukup merujuk ringkas ke bab tersebut, bukan mengulang seluruh uraiannya.\n\n" .
                "INSTRUKSI KHUSUS BAB {$data['chapter_id']}:\n" .
+               "- {$focus}\n" .
                "- Gunakan data yang ada di konteks untuk memberikan analisis mendalam.\n" .
                "- Gunakan standar Kurikulum Merdeka & BSKAP 2025.\n" .
-               "- Tuliskan dalam format Markdown yang rapi dengan heading, bullet points, dan tabel jika diperlukan.\n" .
+               "- Tuliskan dalam format Markdown yang rapi dengan heading, bullet points, dan tabel.\n" .
                "- Hubungkan dengan 3 pilar Deep Learning: Mindful, Meaningful, dan Joyful.\n\n" .
                "HASILKAN HANYA ISI KONTEN UNTUK {$title}:";
     }

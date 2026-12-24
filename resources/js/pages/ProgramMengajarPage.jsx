@@ -1346,7 +1346,13 @@ const PekanEfektifView = ({ grade, subject, semester, year, schedules, activeTab
                                     />
                                 </td>
                                 <td className="px-4 py-2 border-r text-center">
-                                    <span className="font-medium text-gray-700 dark:text-gray-300">{month.nonEffectiveWeeks || 0}</span>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        value={month.nonEffectiveWeeks || 0}
+                                        onChange={(e) => updateMonth(index, 'nonEffectiveWeeks', e.target.value)}
+                                        className="w-16 p-1 text-center border rounded focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                                    />
                                 </td>
                                 <td className="px-6 py-4 text-center font-bold text-blue-600 border-r">
                                     {(parseInt(month.totalWeeks || 0) - parseInt(month.nonEffectiveWeeks || 0))}
