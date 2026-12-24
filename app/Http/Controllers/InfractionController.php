@@ -58,7 +58,7 @@ class InfractionController extends Controller
         $infraction = Infraction::create([
             'user_id' => Auth::id(),
             'student_id' => $validated['student_id'],
-            'subject_id' => $validated['subject_id'],
+            'subject_id' => $validated['subject_id'] ?? null,
             ...$validated
         ]);
 
