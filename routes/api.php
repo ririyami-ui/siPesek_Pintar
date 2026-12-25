@@ -140,6 +140,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/users/{user}/photo', [App\Http\Controllers\UserProfileController::class, 'uploadUserPhoto']);
 
     // Dashboard & Analytics Routes
+    Route::post('/holidays/sync-national', [App\Http\Controllers\HolidayController::class, 'syncNational']);
     Route::apiResource('holidays', App\Http\Controllers\HolidayController::class);
     Route::apiResource('activity-categories', \App\Http\Controllers\ActivityCategoryController::class);
     Route::get('activity-points', [\App\Http\Controllers\ActivityPointController::class, 'index']);

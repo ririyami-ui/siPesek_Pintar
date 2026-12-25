@@ -12,7 +12,6 @@ import StyledButton from './StyledButton';
 import Modal from './Modal';
 import { Trash2, Edit, Calendar as CalendarIcon, X, Save, RefreshCw, Info, AlertTriangle, CheckCircle, Clock, Globe, Plus, Zap, Settings, Lock, Unlock } from 'lucide-react';
 import { useSettings } from '../utils/SettingsContext';
-import { getHolidaysByYear } from '../utils/holidayData';
 import TimeSlotModal from './TimeSlotModal';
 import SchedulingReportModal from './SchedulingReportModal';
 import SchedulingSyncModal from './SchedulingSyncModal';
@@ -641,16 +640,8 @@ const ScheduleCalendar = () => {
 
     const handleSyncHolidays = async () => {
         try {
-            const holidaysToSync = getHolidaysByYear(holidaySyncYear);
-            for (const h of holidaysToSync) {
-                await api.post('/holidays', {
-                    title: h.name,
-                    date: h.date,
-                    type: 'national_sync',
-                    is_holiday: true
-                });
-            }
-            toast.success('Berhasil sinkronisasi hari libur nasional!');
+            const response = await api.post('/holidays/sync-national', { year: holidaySyncYear });
+            toast.success(response.data.message || 'Berhasil sinkronisasi hari libur nasional!');
             fetchHolidays();
         } catch (error) {
             console.error('Error syncing holidays:', error);
