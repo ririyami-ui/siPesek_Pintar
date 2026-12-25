@@ -65,6 +65,11 @@ const ScheduleCalendar = () => {
         end_time: ''
     });
     const [editingHolidayId, setEditingHolidayId] = useState(null);
+    const academicYears = useMemo(() => {
+        const years = String(academicYear || '').split('/').map(year => Number(year.trim())).filter(Boolean);
+        return years.length >= 2 ? years.slice(0, 2) : [new Date().getFullYear()];
+    }, [academicYear]);
+    const [holidaySyncYear, setHolidaySyncYear] = useState(new Date().getFullYear());
     const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: '', message: '', onConfirm: null });
     const [showTimeSlotModal, setShowTimeSlotModal] = useState(false);
     const [isGeneratingAuto, setIsGeneratingAuto] = useState(false);
@@ -81,6 +86,12 @@ const ScheduleCalendar = () => {
     const [isVerifyingPassword, setIsVerifyingPassword] = useState(false);
 
     const daysOfWeek = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+
+    useEffect(() => {
+        if (!academicYears.includes(holidaySyncYear)) {
+            setHolidaySyncYear(academicYears[0]);
+        }
+    }, [academicYears, holidaySyncYear]);
 
     useEffect(() => {
         const init = async () => {
@@ -629,7 +640,7 @@ const ScheduleCalendar = () => {
 
     const handleSyncHolidays = async () => {
         try {
-            const holidaysToSync = getHolidaysByYear(new Date().getFullYear());
+            const holidaysToSync = getHolidaysByYear(holidaySyncYear);
             for (const h of holidaysToSync) {
                 await api.post('/holidays', {
                     title: h.name,
@@ -1182,10 +1193,15 @@ const ScheduleCalendar = () => {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-2xl border border-blue-100 dark:border-blue-800 flex justify-between items-center">
                                 <div>
-                                    <h4 className="font-bold text-blue-900 dark:text-blue-200 text-sm">Libur Nasional {new Date().getFullYear()}</h4>
-                                    <p className="text-[10px] text-blue-700 dark:text-blue-400">Ambil data dari sistem pusat.</p>
+                                    <h4 className="font-bold text-blue-900 dark:text-blue-200 text-sm">Libur Nasional</h4>
+                                    <p className="text-[10px] text-blue-700 dark:text-blue-400">Pilih tahun kalender dari tahun ajaran aktif.</p>
                                 </div>
-                                <button onClick={handleSyncHolidays} className="p-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 shadow-lg shadow-blue-200 dark:shadow-none transition-all active:scale-95"><RefreshCw size={18} /></button>
+                                <div className="flex items-center gap-2">
+                                     <StyledSelect value={holidaySyncYear} onChange={(e) => setHolidaySyncYear(Number(e.target.value))}>
+                                         {academicYears.map(year => <option key={year} value={year}>{year}</option>)}
+                                     </StyledSelect>
+                                     <button onClick={handleSyncHolidays} className="p-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 shadow-lg shadow-blue-200 dark:shadow-none transition-all active:scale-95"><RefreshCw size={18} /></button>
+                                 </div>
                             </div>
 
                             <div className="p-4 bg-purple-50 dark:bg-purple-900/20 rounded-2xl border border-purple-100 dark:border-purple-800 flex justify-between items-center">
