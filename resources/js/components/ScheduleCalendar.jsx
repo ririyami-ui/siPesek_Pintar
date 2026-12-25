@@ -66,10 +66,11 @@ const ScheduleCalendar = () => {
     });
     const [editingHolidayId, setEditingHolidayId] = useState(null);
     const academicYears = useMemo(() => {
-        const years = String(academicYear || '').split('/').map(year => Number(year.trim())).filter(Boolean);
-        return years.length >= 2 ? years.slice(0, 2) : [new Date().getFullYear()];
+        const years = String(academicYear || '').split('/').map(year => year.trim()).filter(Boolean);
+        const cleaned = years.map(y => String(parseInt(y, 10)).trim()).filter(Boolean);
+        return cleaned.length >= 2 ? cleaned.slice(0, 2) : [String(new Date().getFullYear())];
     }, [academicYear]);
-    const [holidaySyncYear, setHolidaySyncYear] = useState(new Date().getFullYear());
+    const [holidaySyncYear, setHolidaySyncYear] = useState(String(new Date().getFullYear()));
     const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: '', message: '', onConfirm: null });
     const [showTimeSlotModal, setShowTimeSlotModal] = useState(false);
     const [isGeneratingAuto, setIsGeneratingAuto] = useState(false);
@@ -89,7 +90,7 @@ const ScheduleCalendar = () => {
 
     useEffect(() => {
         if (!academicYears.includes(holidaySyncYear)) {
-            setHolidaySyncYear(academicYears[0]);
+            setHolidaySyncYear(String(academicYears[0]));
         }
     }, [academicYears, holidaySyncYear]);
 
@@ -1197,9 +1198,9 @@ const ScheduleCalendar = () => {
                                     <p className="text-[10px] text-blue-700 dark:text-blue-400">Pilih tahun kalender dari tahun ajaran aktif.</p>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                     <StyledSelect value={holidaySyncYear} onChange={(e) => setHolidaySyncYear(Number(e.target.value))}>
-                                         {academicYears.map(year => <option key={year} value={year}>{year}</option>)}
-                                     </StyledSelect>
+                                     <select value={holidaySyncYear} onChange={e => setHolidaySyncYear(e.target.value)} className="w-28 px-3 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-xl focus:ring-2 focus:ring-primary/50 focus:border-primary outline-none transition-all dark:text-white text-[13px]">
+                                         {academicYears.map(year => <option key={year} value={String(year)}>{year}</option>)}
+                                     </select>
                                      <button onClick={handleSyncHolidays} className="p-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 shadow-lg shadow-blue-200 dark:shadow-none transition-all active:scale-95"><RefreshCw size={18} /></button>
                                  </div>
                             </div>
